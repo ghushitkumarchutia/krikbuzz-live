@@ -1,0 +1,66 @@
+{
+  "health": {
+    "method": "GET",
+    "path": "/api/health",
+    "response": { "status": "ok" }
+  },
+  "signup": {
+    "method": "POST",
+    "path": "/api/auth/signup",
+    "keys": ["email", "password", "name"]
+  },
+  "login": {
+    "method": "POST",
+    "path": "/api/auth/login",
+    "keys": ["email", "password"]
+  },
+  "authResponse": ["token", "user"],
+  "authorization": "Bearer",
+  "user": ["email", "id", "name", "role"],
+  "matches": { "method": "GET", "path": "/api/matches", "requiredId": "demo" },
+  "balls": {
+    "method": "GET",
+    "path": "/api/matches/:id/balls?since=<seq>",
+    "envelope": "balls",
+    "exclusive": true
+  },
+  "socket": {
+    "path": "/ws?matchId=<id>&since=<seq>",
+    "type": "ball",
+    "sequence": "seq",
+    "increasingInteger": true
+  },
+  "predictions": {
+    "method": "POST",
+    "path": "/api/matches/:id/predictions",
+    "keys": ["innings", "over", "bucket"],
+    "buckets": ["0–5", "6–10", "11+"],
+    "points": [
+      [10, 3, 0],
+      [3, 10, 3],
+      [0, 3, 10]
+    ],
+    "locksOnFirstAttempt": true,
+    "maxPicksPerFanPerOver": 1
+  },
+  "leaderboard": { "method": "GET", "path": "/api/matches/:id/leaderboard" },
+  "chat": {
+    "method": "POST",
+    "path": "/api/matches/:id/chat",
+    "keys": ["text"],
+    "blocked": 422,
+    "limit": 5,
+    "windowSeconds": 10
+  },
+  "ask": {
+    "method": "POST",
+    "path": "/api/matches/:id/ask",
+    "keys": ["question"],
+    "envelope": "answer"
+  },
+  "simulate": {
+    "method": "POST",
+    "path": "/api/matches/:id/simulate",
+    "role": "admin"
+  }
+}
