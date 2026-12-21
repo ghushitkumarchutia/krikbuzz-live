@@ -1,0 +1,35 @@
+{$SITE_HOST:localhost} {
+	encode zstd gzip
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Permissions-Policy "microphone=(self), camera=(), geolocation=()"
+		Content-Security-Policy "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+	}
+	@backend path /api /api/* /ws
+	handle @backend {
+		header Cache-Control "no-store"
+		reverse_proxy api-a:3000 api-b:3000 {
+			lb_policy round_robin
+			health_uri /readyz
+			health_interval 5s
+			health_timeout 2s
+		}
+	}
+	@internal path /readyz /internal /internal/*
+	handle @internal {
+		respond 404
+	}
+	handle /assets/* {
+		root * /srv
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+	handle {
+		root * /srv
+		header Cache-Control no-cache
+		try_files {path} /index.html
+		file_server
+	}
+}

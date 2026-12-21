@@ -1,0 +1,62 @@
+name: Day 1 checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    timeout-minutes: 25
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Scan all commits and repository files
+        run: |
+          scanner=ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          docker run --rm --network none -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo -v "$PWD:/repo:ro" "$scanner" git /repo --redact --log-opts=--all
+          docker run --rm --network none -v "$PWD:/repo:ro" "$scanner" dir /repo --redact
+      - name: Verify dependencies and build
+        run: |
+          npm ci
+          npm audit --audit-level=high
+          npm run typecheck
+          npm test
+          npm run build
+          test -s dist/server/src/main.js
+          test -s dist/shared/cricket.js
+          test -s dist/scripts/migrate.js
+          test -s dist/web/index.html
+          test -s dist/web/crease.svg
+      - name: Initialize isolated services
+        run: |
+          npm run setup:local
+          docker compose -f compose.yaml -f ops/compose.prod.yaml config --quiet
+          docker compose up -d --wait postgres redis
+          npm run db:migrate
+          npm run db:seed
+          npm run db:migrate
+          npm run db:seed
+          npm run users:provision
+      - name: Run SQL, Redis and HTTP checks
+        run: |
+          npm run test:integration
+          npm run test:contract
+      - name: Verify the container deployment over local HTTPS
+        run: |
+          docker compose up -d --build --wait
+          docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt .local/caddy-root.crt
+          curl --fail --retry 5 --retry-all-errors --cacert .local/caddy-root.crt https://localhost:8443/api/health
+          npx playwright install --with-deps chromium firefox webkit
+          npm run test:e2e
+      - name: Stop CI containers
+        if: always()
+        run: docker compose down

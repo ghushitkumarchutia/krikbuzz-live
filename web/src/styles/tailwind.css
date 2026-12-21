@@ -1,0 +1,12 @@
+@import "tailwindcss" source(none);
+@source "../";
+@source "../../index.html";
+
+@theme {
+  --color-pine: #07362f;
+  --color-ink: #112e29;
+  --color-lime: #d5fb62;
+  --color-grass: #086752;
+  --color-mist: #f6f8f2;
+  --font-sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
+}

@@ -1,0 +1,23 @@
+services:
+  postgres:
+    ports: !reset []
+    restart: unless-stopped
+  redis:
+    ports: !reset []
+    restart: unless-stopped
+  api-a:
+    restart: unless-stopped
+    environment:
+      PUBLIC_ORIGIN: https://${SITE_HOST:?set SITE_HOST}
+  api-b:
+    restart: unless-stopped
+    environment:
+      PUBLIC_ORIGIN: https://${SITE_HOST:?set SITE_HOST}
+  caddy:
+    restart: unless-stopped
+    ports: !override ["80:80", "443:443"]
+    environment:
+      SITE_HOST: ${SITE_HOST:?set SITE_HOST}
+networks:
+  data:
+    internal: true
