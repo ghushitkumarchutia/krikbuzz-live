@@ -1,0 +1,12 @@
+[Unit]
+Description=Back up Krikbuzz Live PostgreSQL
+Requires=docker.service
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/krikbuzz/current
+EnvironmentFile=/etc/krikbuzz/backup.env
+ExecStart=/bin/sh ops/backup.sh
+UMask=0077
+TimeoutStartSec=45min

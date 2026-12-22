@@ -1,4 +1,4 @@
-name: Day 1 checks
+name: Live feed checks
 on:
   push:
     branches: [main]
@@ -32,6 +32,7 @@ jobs:
           npm test
           npm run build
           test -s dist/server/src/main.js
+          test -s dist/server/src/workers/main.js
           test -s dist/shared/cricket.js
           test -s dist/scripts/migrate.js
           test -s dist/web/index.html
@@ -41,6 +42,7 @@ jobs:
           npm run setup:local
           docker compose -f compose.yaml -f ops/compose.prod.yaml config --quiet
           docker compose up -d --wait postgres redis
+          npm run db:worker
           npm run db:migrate
           npm run db:seed
           npm run db:migrate

@@ -19,7 +19,13 @@
     "test:integration": "node --env-file-if-exists=.env --test tests/integration/*.test.ts",
     "test:contract": "node --env-file-if-exists=.env --test tests/contract/*.test.ts",
     "test:e2e": "playwright test",
-    "test:live": "node --env-file-if-exists=.env --test tests/live/*.test.ts"
+    "test:live": "node --env-file-if-exists=.env --test tests/live/*.test.ts",
+    "db:worker": "docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d krikbuzz -f /docker-entrypoint-initdb.d/20-worker.sql",
+    "worker": "node --env-file-if-exists=.env dist/server/src/workers/main.js",
+    "probe": "node scripts/probe.ts",
+    "load:live": "node scripts/live-load.ts",
+    "verify:ledger": "node --env-file-if-exists=.env scripts/verify-ledger.ts",
+    "reconcile:load": "node --env-file-if-exists=.env scripts/reconcile-load.ts"
   },
   "dependencies": {
     "argon2": "0.45.3",

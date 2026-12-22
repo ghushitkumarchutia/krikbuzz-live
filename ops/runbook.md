@@ -1,6 +1,6 @@
-# Day 1 deployment and restore runbook
+# Day 2 deployment and restore runbook
 
-Run commands from the repository root. Local checks cover the landing page, account access, the seeded `demo` match and two HTTP replicas behind Caddy. Day 1 has no delivery scheduler, live WebSocket hub or AI worker. Public deployment and off-host backups require separate authorization.
+Run commands from the repository root. The local stack has two API and WebSocket instances, a continuous `demo` simulator and a separate commentary worker. PostgreSQL owns the scores, picks, jobs and replay history. Redis carries wakeups. Keep `COMMENTARY_ENABLED=false` for local checks without funded provider access. Public deployment and off-host backups require separate authorization.
 
 ## Start or recover locally
 
@@ -16,16 +16,17 @@ nvm use
 npm ci
 npm run setup:local
 docker compose up -d --wait postgres redis
+npm run db:worker
 npm run db:migrate
 npm run db:seed
 npm run users:provision
 ```
 
-For an existing installation, preserve `.env`, the private `.local/` directory and the Compose volumes. Start storage with `docker compose up -d --wait postgres redis`. If a credential file is missing, recover it before rerunning setup. Generating a new file cannot change a password stored in PostgreSQL. Never use `docker compose down -v` to troubleshoot access.
+For an existing installation, preserve `.env`, the private `.local/` directory and the Compose volumes. Start storage with `docker compose up -d --wait postgres redis`. If a credential file is missing, recover it before rerunning setup. Generating a new file cannot change a password stored in PostgreSQL. After restoring any missing credentials, run `npm run setup:local` to add the new worker files, bring up storage, and run `npm run db:worker`, `npm run db:migrate` and `npm run db:seed`. Never use `docker compose down -v` to troubleshoot access.
 
 ### Choose a startup mode
 
-- **Development** — `npm run dev` starts Vite at [localhost:5173](http://localhost:5173) and one API on `127.0.0.1:3000`. Stop both with Ctrl+C. After a schema change, run `npm run db:migrate` and `npm run db:seed` before starting development.
+- **Development** — `npm run dev` starts Vite at [localhost:5173](http://localhost:5173) and one API on `127.0.0.1:3000` plus the worker. Stop both with Ctrl+C. After a schema change, run `npm run db:migrate` and `npm run db:seed` before starting development.
 - **Local HTTPS** — Run the following block after setup and whenever rebuilding the stack. The [Dockerfile](../Dockerfile) compiles the API and scripts. Both replicas run `dist/server/src/main.js`. The host build supplies `dist/web/`, the only directory Caddy serves. Compose reruns migrations and the idempotent seed with `node dist/scripts/migrate.js --seed`. Account provisioning is separate.
 
 ```sh
@@ -34,7 +35,7 @@ docker compose up -d --build --wait
 docker compose ps -a
 ```
 
-Check that `migrate` exited with code 0 and `postgres`, `redis`, `api-a` and `api-b` are healthy. Expect `caddy` to be running. [Compose wait](https://docs.docker.com/reference/cli/docker/compose/up/) only checks running state for Caddy because it has no container health check. Use `docker compose stop` for a reversible shutdown.
+Check that `migrate` exited with code 0 and `postgres`, `redis`, `api-a` and `api-b` are healthy. Expect `caddy` and `worker` to be running. Check `docker compose logs --tail 10 worker` for dispatch status. A disabled worker keeps commentary outstanding. [Compose wait](https://docs.docker.com/reference/cli/docker/compose/up/) only checks running state for Caddy because it has no container health check. Use `docker compose stop` for a reversible shutdown.
 
 ## Verify local HTTPS and data
 
@@ -51,7 +52,7 @@ curl -sS --cacert .local/caddy-root.crt -o /dev/null -w '%{http_code}\n' https:/
 ```
 
 - `/` should load. Each health request should return HTTP 200 and exactly `{"status":"ok"}`. Look for both `api-a-` and `api-b-` prefixes in `X-Request-Id` across requests.
-- Public `/readyz` must return 404. [Caddy](Caddyfile) probes it privately on each replica. [API readiness](../server/src/app.ts) checks for `demo` and at least four migration records. The public health route and **Connected** indicator only confirm API reachability.
+- Public `/readyz` must return 404. [Caddy](Caddyfile) probes it privately on each replica. [API readiness](../server/src/app.ts) checks for `demo` and at least five migration records. The public health route and **Connected** indicator only confirm API reachability.
 - Use the [local browser checks](../README.md#local-https-and-verification) to verify the styled landing page, status retry, account forms, fan signup, admin login and sign-out. The tests create synthetic accounts. Run them only on local test data.
 
 Inspect the database without printing credentials or personal details.
@@ -67,7 +68,11 @@ SELECT role, count(*) FROM users WHERE NOT disabled GROUP BY role;
 SQL
 ```
 
-On a fresh Day 1 setup, expect four migrations, `demo` at innings 1 with sequence and revision 0, 11 players each for RIV and HIL, one active innings at 0/0, over 1 open, two fans and one admin. Test runs can increase the fan count. The migration runner verifies the checksums against the SQL files.
+Expect five migrations, 11 players each for RIV and HIL, one active innings, one open target and at least two fans and one administrator. Before the first scheduler starts, `demo` is at 0/0 in innings 1. After startup both replicas contend for the next delivery even without viewers. Every 2.4 seconds a new attempt becomes due. Do not reset the match to reproduce the initial state.
+
+Run `npm run verify:ledger` to replay persisted outcomes, compare scores and aggregate points, and count missing commentary work. Confirm all application roles use different credentials. Run `docker compose exec -T api-a node -e "fetch('http://127.0.0.1:3000/internal/metrics').then(r=>r.json()).then(console.log)"` for each API, substituting `api-b` on the second call. With viewers on both instances, expect rising Redis notices, successful sends and few poll repairs. `/internal/metrics` must return 404 publicly.
+
+Use `TARGET_ORIGIN=https://localhost:8443 NODE_EXTRA_CA_CERTS="$PWD/.local/caddy-root.crt" npm run probe` for a health and delivery check. Schedule the same command against the trusted production origin without the local CA. Route nonzero exits to the operator. Set `BACKUP_STAMP` to the backup success marker and `DISK_PATH` to the monitored host storage path for backup-age and disk alerts.
 
 ## Troubleshoot
 
@@ -82,6 +87,12 @@ Check `docker compose ps -a` and `docker compose logs --tail 50 migrate api-a ap
 | 403 on browser requests                 | Use exactly `http://localhost:5173` for Vite or `https://localhost:8443` for Caddy. Check `PUBLIC_ORIGIN` before changing proxy settings.                                                                               |
 | 429 or 503                              | Respect `Retry-After` when present. Check failed-login counters, password hashing capacity, database connectivity and replica health. Verify an uncertain signup by attempting login before resubmitting.               |
 | TLS failure, 502 or missing assets      | Check hostname and CA, both replicas, `dist/web/index.html` and its hashed assets. Run `docker compose exec -T caddy caddy validate --config /etc/caddy/Caddyfile`. Rebuild the API and browser from the same revision. |
+
+### Live feed and commentary incidents
+
+- On a generation gap over three seconds, inspect scheduler warnings, database time, lock waits and storage before restarting an API. Recover a missing revision or delivery from the authoritative history. Never skip a hole or reuse a number.
+- If Redis is down, verify both hubs still deliver with rising poll repairs. Recover the subscriber, then check that Redis counters increase again. A client moving to another hub must resume from its last applied cursors.
+- If commentary age exceeds 30 seconds, check worker logs, outstanding jobs and provider quota. On configuration errors fix credentials or model availability before restarting. After addressing a persistent failure, requeue only reviewed `parked` commentary keys in bounded batches with `attempts=0`, `state='pending'`, `available_at=now()` and cleared `error_code`. Verify completed lines against the ledger. Keep summary jobs pending. Expired wicket work must stay expired.
 
 ## Rehearse a local database restore
 
@@ -137,7 +148,7 @@ Require exit code 0 and `Restore and snapshot comparison passed`. A mismatch fai
 
 ## Prepare an authorized production release
 
-Follow the [deployment plan](../docs/Krikbuzz-Live-Development-Plan.md#13-live-infrastructure-observability-and-recovery). The [base Compose file](../compose.yaml) and [production override](compose.prod.yaml) define services and bindings. They do not create a host, configure DNS, run backups or deploy a release.
+Follow section 13 of the development plan. The [base Compose file](../compose.yaml) and [production override](compose.prod.yaml) define services and bindings. They do not create a host, configure DNS, run backups or deploy a release.
 
 ### Host and network
 
@@ -145,12 +156,12 @@ Confirm approval, budget, BLR1 capacity, hostname and alert mailbox. The planned
 
 Apply a [cloud firewall](https://docs.digitalocean.com/products/networking/firewalls/) to the host. [Docker can bypass host ufw rules](https://docs.docker.com/engine/network/packet-filtering-firewalls/). Check both IP families and retest SSH before closing the original connection.
 
-| Traffic                | Policy                                                                         |
-| ---------------------- | ------------------------------------------------------------------------------ |
-| Inbound TCP 22         | Verified operator IP ranges only                                               |
-| Inbound TCP 80 and 443 | Public IPv4 and configured IPv6 to Caddy                                       |
-| Other inbound          | Deny, including 3000, 5432, 6379, 55432 and 56379                              |
-| Outbound               | DNS, time synchronization, approved updates, registry, ACME and backup traffic |
+| Traffic                | Policy                                                                                                                |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Inbound TCP 22         | Verified operator IP ranges only                                                                                      |
+| Inbound TCP 80 and 443 | Public IPv4 and configured IPv6 to Caddy                                                                              |
+| Other inbound          | Deny, including 3000, 5432, 6379, 55432 and 56379                                                                     |
+| Outbound               | DNS, time synchronization, approved updates, registry, ACME, backups and authorized provider requests from the worker |
 
 Point the A record to the host. Publish AAAA only after testing IPv6 routing. Preserve `caddy_data` for certificates and `postgres_data` mounted at `/var/lib/postgresql` for PostgreSQL 18.
 
@@ -158,12 +169,13 @@ Point the A record to the host. Publish AAAA only after testing IPv6 routing. Pr
 
 Use a private host file such as `/etc/krikbuzz/prod.env`. Set `SITE_HOST` to the hostname alone, `RELEASE_SHA` to the actual revision, `WEB_ROOT` to the absolute path of the matching built web directory and `SECRETS_DIR` to a protected absolute path outside the checkout. Clear conflicting [shell variables](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/) first. Never run `setup:local` on the host or copy development credentials.
 
-Prepare all eight files under `SECRETS_DIR`. Restrict directory access to the operator and verify each mounted file is readable by its intended container user. Use independent, randomly generated passwords.
+Prepare ten files under `SECRETS_DIR` and provide a separate private file at `OPENAI_API_KEY_FILE` for authorized commentary. Set `COMMENTARY_ENABLED=true` only on the authorized host with model access and budget confirmed. Restrict directory access to the operator and verify each mounted file is readable by its intended container user. Use independent, randomly generated passwords.
 
 | Files                                             | Purpose                                                                                                                                                                                      |
 | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pg-root`, `owner-password`, `api-password`       | PostgreSQL bootstrap for `postgres`, `krikbuzz_owner` and `krikbuzz_api` respectively                                                                                                        |
 | `owner-docker-url`, `api-docker-url`              | Matching role URLs at `postgres:5432/krikbuzz`. Only the migration and provisioning jobs receive the owner URL.                                                                              |
+| `worker-password`, `worker-docker-url`            | Restricted `krikbuzz_worker` role and connection at `postgres:5432/krikbuzz`. Run [worker and backup bootstrap](init-worker.sql) once on an existing cluster before migration.               |
 | `redis.acl`, `redis-password`, `redis-docker-url` | Disable the default user. Match the `krikbuzz` user's password and URL at `redis:6379`. Limit the ACL to the commands and `krikbuzz:*` channels in [local setup](../scripts/setup-local.ts). |
 
 Keep one Compose project name across releases so the persistent volumes stay attached. Use the existing name when recovering a host. For a fresh deployment, the following example checks the merged configuration.
@@ -193,12 +205,18 @@ Inspect `krikbuzz_prod config` privately. Require only Caddy TCP 80/443 publishe
        migrate node dist/scripts/provision-users.js
    ```
 
-5. Verify the database state. Start both replicas without rerunning the migration dependency, wait for readiness and then start Caddy. From a different network, check certificate trust without bypasses, network exposure, `/`, health, both request ID prefixes, private readiness isolation, fan and admin access and sign-out. Confirm the running revision in the API logs.
+5. Verify the database state. Start both replicas and the worker without rerunning the migration dependency, wait for readiness and then start Caddy. From a different network, check certificate trust without bypasses, network exposure, `/`, health, both request ID prefixes, private readiness isolation, fan and admin access and sign-out. Confirm the running revision in the API logs.
 6. If the release fails, return to the previous compatible image and web assets. Keep the database history intact. Verify readiness, both match counters and the affected checks before reopening traffic.
 
-## Off-host backups and recovery
+## Encrypted backups and recovery
 
-- Schedule hourly PostgreSQL 18 custom dumps and matching manifests from the same exported snapshot. Use a dedicated backup role and [restic 0.20.0 command-aware backups](https://restic.readthedocs.io/en/stable/040_backup.html) with `--stdin-from-command` to a private [Spaces bucket](https://docs.digitalocean.com/products/spaces/reference/s3-compatibility/). Escrow the encryption password separately. Verify dump failures propagate and alert when the last successful backup is older than 90 minutes.
+[The backup command](backup.sh) uses PostgreSQL's restricted `krikbuzz_backup` role and an exported snapshot to capture a custom dump, manifest and comparison query in one archive. Use a dedicated initialized restic repository. Pass `RESTIC_REPOSITORY`, `RESTIC_PASSWORD_FILE` and `BACKUP_STAMP` through protected host settings. The password belongs outside the repository. Run `sh ops/backup.sh` from the project root. Check `restic snapshots` and `restic check`. Verify a failed command leaves the marker unchanged.
+
+On the approved host, install the [service](krikbuzz-backup.service) and [timer](krikbuzz-backup.timer). Configure `/etc/krikbuzz/backup.env` with those settings, bucket credentials, `COMPOSE_PROJECT_NAME`, `COMPOSE_ENV_FILES` and `COMPOSE_FILE=compose.yaml:ops/compose.prod.yaml`. Confirm the service working directory matches the deployment. Test a one-shot run, then enable the timer and check the next scheduled run. Review `restic forget --keep-hourly 24 --keep-daily 7 --keep-tag submission --dry-run` before applying retention to the dedicated repository. Tag the submission snapshot and retain it through review.
+
+To check a trusted snapshot, extract `restic dump <snapshot-id> /krikbuzz.tar` into a new private directory. Review `check.sql`, restore `archive` in a single transaction to a newly created isolated database, then compare the output of `psql -XqAt -v ON_ERROR_STOP=1 -f check.sql` on that database with `manifest`. Keep all restore files private and remove the disposable copy after verification.
+
+- Use [restic 0.20.0 command-aware backups](https://restic.readthedocs.io/en/stable/040_backup.html) with `--stdin-from-command` to a private [Spaces bucket](https://docs.digitalocean.com/products/spaces/reference/s3-compatibility/). Escrow the encryption password separately. Verify dump failures propagate and alert when the last successful backup is older than 90 minutes.
 - Retain 24 hourly snapshots, seven daily snapshots and a protected submission snapshot through review. Run `restic check` and restore from the remote repository into an isolated environment before submission and weekly thereafter. Record elapsed recovery time.
 - For a real incident, stop writes and preserve the damaged volume. Restore the latest verified data into an isolated cluster. Recreate the required roles first, then verify database access, schema grants, migration checksums and the backup manifest. Revoke recovered sessions before cutover.
 - Compare sequence and revision with the last externally observed values. Reconcile any newer surviving records. If a gap remains, keep writes disabled, preserve evidence and report the loss. Never reuse an observed delivery ID for a different ball.
