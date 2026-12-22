@@ -1,5 +1,22 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { HttpError } from "./errors.ts";
+
+export type MatchParams = { Params: { id: string } };
+export const params = {
+  type: "object",
+  required: ["id"],
+  additionalProperties: false,
+  properties: {
+    id: { type: "string", minLength: 1, maxLength: 64, pattern: "^[^\\x00]+$" },
+  },
+};
+
+export function keyOf(req: FastifyRequest) {
+  const key = req.headers["idempotency-key"];
+  if (Array.isArray(key) || key?.includes(","))
+    throw new HttpError(400, "BAD_KEY", "Invalid request key.");
+  return key;
+}
 
 export function registerRequestChecks(
   app: FastifyInstance,

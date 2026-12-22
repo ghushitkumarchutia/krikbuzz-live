@@ -37,7 +37,7 @@ function password(name: string) {
 }
 
 password("pg-root");
-for (const role of ["api", "owner"]) {
+for (const role of ["api", "owner", "worker"]) {
   const user = "krikbuzz_" + role;
   const prefix =
     "postgresql://" + user + ":" + password(role + "-password") + "@";
@@ -56,6 +56,7 @@ save(
 );
 save("redis-url", "redis://krikbuzz:" + redis + "@127.0.0.1:56379");
 save("redis-docker-url", "redis://krikbuzz:" + redis + "@redis:6379", true);
+save("openai-key", "", true);
 save("vapid.json", JSON.stringify(generateVAPIDKeys()));
 const accounts = ["fan-one", "fan-two", "admin"].map((name) => ({
   name,

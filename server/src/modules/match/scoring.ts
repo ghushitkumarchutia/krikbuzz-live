@@ -42,7 +42,9 @@ export function startInnings(
   };
 }
 
-export function scoreboard(score: Score) {
+export function scoreboard(
+  score: Pick<Score, "runs" | "wickets" | "legalBalls" | "status">,
+) {
   const { runs, wickets, legalBalls, status } = score;
   const overs = Math.floor(legalBalls / 6) + "." + (legalBalls % 6);
   const runRate = legalBalls ? (6 * runs) / legalBalls : null;

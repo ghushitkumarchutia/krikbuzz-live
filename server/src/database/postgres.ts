@@ -1,13 +1,13 @@
 import { Pool, type PoolClient } from "pg";
 import { secret } from "../config/env.ts";
 
-export function database(owner = false) {
+export function database(owner = false, max = owner ? 2 : 10, file?: string) {
   const pool = new Pool({
     connectionString: secret(
-      owner ? "MIGRATION_DATABASE_URL_FILE" : "DATABASE_URL_FILE",
+      file ?? (owner ? "MIGRATION_DATABASE_URL_FILE" : "DATABASE_URL_FILE"),
     ),
-    max: owner ? 2 : 10,
-    connectionTimeoutMillis: owner ? 5000 : 500,
+    max,
+    connectionTimeoutMillis: owner ? 5000 : max === 10 ? 1500 : 500,
     statement_timeout: owner ? 30000 : 2000,
     idle_in_transaction_session_timeout: owner ? 30000 : 3000,
   });

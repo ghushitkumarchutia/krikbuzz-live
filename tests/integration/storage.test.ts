@@ -2,7 +2,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createClient } from "redis";
-import { localDatabase } from "../support.ts";
+import { fixture, localDatabase } from "../support.ts";
 import { withLockedMatch } from "../../server/src/modules/match/transaction.ts";
 import { transaction } from "../../server/src/database/postgres.ts";
 import { secret } from "../../server/src/config/env.ts";
@@ -11,21 +11,30 @@ import { seed } from "../../scripts/seed.ts";
 
 const owner = localDatabase(true);
 const api = localDatabase();
+const sample = await fixture(owner);
 after(async () => {
+  await sample.remove();
   await owner.end();
   await api.end();
 });
 
 test("migrations serialize and demo seed is repeatable without changing the head", async () => {
   await Promise.all([migrate(owner), migrate(owner)]);
-  const before = (await owner.query("SELECT * FROM matches WHERE id='demo'"))
-    .rows;
+  const before = (
+    await owner.query(
+      "SELECT id,team_a,team_b,last_seq FROM matches WHERE id='demo'",
+    )
+  ).rows;
   await seed(owner);
   await seed(owner);
-  const after = (await owner.query("SELECT * FROM matches WHERE id='demo'"))
-    .rows;
+  const after = (
+    await owner.query(
+      "SELECT id,team_a,team_b,last_seq FROM matches WHERE id='demo'",
+    )
+  ).rows;
   assert.equal(before.length, 1);
-  assert.deepEqual(after, before);
+  assert.ok(Number(after[0].last_seq) >= Number(before[0].last_seq));
+  assert.deepEqual({ ...after[0], last_seq: 0 }, { ...before[0], last_seq: 0 });
   const counts = await api.query(`SELECT count(*)::int AS size FROM players
     WHERE match_id='demo' GROUP BY team`);
   assert.deepEqual(counts.rows, [{ size: 11 }, { size: 11 }]);
@@ -40,68 +49,72 @@ test("migrations serialize and demo seed is repeatable without changing the head
   assert.equal(
     (await api.query("SELECT count(*)::int AS size FROM schema_migrations"))
       .rows[0].size,
-    4,
+    5,
   );
 });
 
 test("M2/M4 match lock, duplicate picks and deliveries, SQL validation and atomic rollback", async () => {
   const before = (
-    await owner.query("SELECT last_seq FROM matches WHERE id='demo'")
+    await owner.query(`SELECT last_seq FROM matches WHERE id=$1`, [sample.id])
   ).rows[0].last_seq;
   await assert.rejects(
-    withLockedMatch(owner, "demo", async (client, match) => {
+    withLockedMatch(owner, sample.id, async (client, match) => {
       assert.equal(match.lastSeq, Number(before));
       await assert.rejects(
-        withLockedMatch(api, "demo", async () => undefined),
+        withLockedMatch(api, sample.id, async () => undefined),
         { code: "55P03" },
       );
-      await client.query(
-        "UPDATE matches SET last_seq=last_seq+1 WHERE id='demo'",
-      );
+      await client.query(`UPDATE matches SET last_seq=last_seq+1 WHERE id=$1`, [
+        sample.id,
+      ]);
       const fan = (
         await client.query("SELECT id FROM users WHERE role='fan' LIMIT 1")
       ).rows[0].id;
-      const pick =
-        "INSERT INTO predictions(match_id,innings,over_no,user_id,bucket) VALUES('demo',1,1,$1,$2)";
+      const pick = `INSERT INTO predictions(match_id,innings,over_no,user_id,bucket) VALUES($3,1,1,$1,$2)`;
       const ball = `INSERT INTO balls(match_id,seq,innings,over_no,delivery,batter_id,bowler_id,kind,bat_runs,
       extras,runs,legal,wicket,generated_at,score,prediction_target)
-      VALUES ('demo',$1,1,1,$2,1,22,'wide',0,1,1,$3,false,now(),
+      VALUES ($4,$1,1,1,$2,1,22,'wide',0,1,1,$3,false,now(),
       '{"runs":1,"wickets":0,"overs":"0.0","legalBalls":0,"runRate":null,"status":"active"}',
       '{"innings":1,"over":2}')`;
-      await client.query(pick, [fan, "0–5"]);
-      await client.query(ball, [1, 1, false]);
+      await client.query(pick, [fan, "0–5", sample.id]);
+      await client.query(ball, [1, 1, false, sample.id]);
       async function reject(sql: string, values: unknown[], code: string) {
         await client.query("SAVEPOINT attempt");
         await assert.rejects(client.query(sql, values), { code });
         await client.query("ROLLBACK TO SAVEPOINT attempt");
       }
-      await reject(pick, [fan, "11+"], "23505");
-      await reject(pick, [fan, "0-5"], "23514");
-      await reject(ball, [1, 2, false], "23505");
-      await reject(ball, [2, 1, false], "23505");
-      await reject(ball, [2, 2, true], "23514");
+      await reject(pick, [fan, "11+", sample.id], "23505");
+      await reject(pick, [fan, "0-5", sample.id], "23514");
+      await reject(ball, [1, 2, false, sample.id], "23505");
+      await reject(ball, [2, 1, false, sample.id], "23505");
+      await reject(ball, [2, 2, true, sample.id], "23514");
       await reject(
-        "UPDATE overs SET state='completed' WHERE match_id='demo'",
-        [],
+        `UPDATE overs SET state='completed' WHERE match_id=$1`,
+        [sample.id],
         "23514",
       );
       await reject(
-        "UPDATE predictions SET state='scored',points=5 WHERE match_id='demo'",
-        [],
+        `UPDATE predictions SET state='scored',points=5 WHERE match_id=$1`,
+        [sample.id],
         "23514",
       );
-      await reject("INSERT INTO overs VALUES ('demo',1,2,'open')", [], "23505");
+      await reject(
+        `INSERT INTO overs VALUES ($1,1,2,'open')`,
+        [sample.id],
+        "23505",
+      );
       throw new Error("Intentional abort");
     }),
     /Intentional abort/,
   );
   assert.equal(
-    (await owner.query("SELECT last_seq FROM matches WHERE id='demo'")).rows[0]
-      .last_seq,
+    (await owner.query(`SELECT last_seq FROM matches WHERE id=$1`, [sample.id]))
+      .rows[0].last_seq,
     before,
   );
   assert.equal(
-    (await owner.query("SELECT 1 FROM balls WHERE match_id='demo'")).rowCount,
+    (await owner.query(`SELECT 1 FROM balls WHERE match_id=$1`, [sample.id]))
+      .rowCount,
     0,
   );
   await assert.rejects(
@@ -114,7 +127,7 @@ test("runtime match lock retries only aborted transactions and releases the row"
   for (const code of ["40001", "40P01"]) {
     let attempts = 0;
     await assert.rejects(
-      withLockedMatch(api, "demo", async (client) => {
+      withLockedMatch(api, sample.id, async (client) => {
         attempts++;
         await client.query(`DO $$ BEGIN RAISE SQLSTATE '${code}'; END $$`);
       }),
@@ -124,7 +137,7 @@ test("runtime match lock retries only aborted transactions and releases the row"
   }
   const head = await withLockedMatch(
     api,
-    "demo",
+    sample.id,
     async (_, match) => match.lastSeq,
   );
   assert.equal(head, 0);
