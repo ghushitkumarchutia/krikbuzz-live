@@ -1,6 +1,9 @@
 import { spawn } from "node:child_process";
 
 const processes = [
+  spawn(process.execPath, ["--watch", "server/src/workers/main.ts"], {
+    stdio: "inherit",
+  }),
   spawn(process.execPath, ["--watch", "server/src/main.ts"], {
     stdio: "inherit",
   }),

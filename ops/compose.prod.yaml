@@ -13,6 +13,8 @@ services:
     restart: unless-stopped
     environment:
       PUBLIC_ORIGIN: https://${SITE_HOST:?set SITE_HOST}
+  worker:
+    restart: unless-stopped
   caddy:
     restart: unless-stopped
     ports: !override ["80:80", "443:443"]

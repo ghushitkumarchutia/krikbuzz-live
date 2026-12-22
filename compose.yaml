@@ -8,7 +8,8 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql
       - ./ops/init-db.sql:/docker-entrypoint-initdb.d/10-roles.sql:ro
-    secrets: [pg_root, owner_password, api_password]
+      - ./ops/init-worker.sql:/docker-entrypoint-initdb.d/20-worker.sql:ro
+    secrets: [pg_root, owner_password, api_password, worker_password]
     ports: ["127.0.0.1:55432:5432"]
     networks: [data]
     healthcheck:
@@ -64,6 +65,9 @@ services:
       RELEASE_SHA: ${RELEASE_SHA:-local}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       TRUST_PROXY: "true"
+      REDIS_PREFIX: ${REDIS_PREFIX:-krikbuzz}
+      DEMO_INTERVAL_MS: ${DEMO_INTERVAL_MS:-2400}
+      HEAD_POLL_MS: ${HEAD_POLL_MS:-200}
     secrets: [api_url, redis_url]
     networks: [edge, data]
     depends_on:
@@ -85,6 +89,23 @@ services:
     environment:
       <<: *env
       INSTANCE_ID: api-b
+  worker:
+    build: .
+    command: ["node", "dist/server/src/workers/main.js"]
+    environment:
+      NODE_ENV: production
+      WORKER_DATABASE_URL_FILE: /run/secrets/worker_url
+      REDIS_URL_FILE: /run/secrets/redis_url
+      REDIS_PREFIX: ${REDIS_PREFIX:-krikbuzz}
+      JOB_LEASE_MS: ${JOB_LEASE_MS:-30000}
+      COMMENTARY_ENABLED: "${COMMENTARY_ENABLED:-false}"
+      OPENAI_TEXT_MODEL: ${OPENAI_TEXT_MODEL:-gpt-6-luna}
+      OPENAI_API_KEY_FILE: /run/secrets/openai_key
+    secrets: [worker_url, redis_url, openai_key]
+    networks: [edge, data]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
   caddy:
     image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     environment:
@@ -105,6 +126,9 @@ volumes:
   postgres_data: {}
   caddy_data: {}
 secrets:
+  openai_key: { file: "${OPENAI_API_KEY_FILE:-./.local/openai-key}" }
+  worker_password: { file: "${SECRETS_DIR:-./.local}/worker-password" }
+  worker_url: { file: "${SECRETS_DIR:-./.local}/worker-docker-url" }
   pg_root: { file: "${SECRETS_DIR:-./.local}/pg-root" }
   owner_password: { file: "${SECRETS_DIR:-./.local}/owner-password" }
   api_password: { file: "${SECRETS_DIR:-./.local}/api-password" }

@@ -1,3 +1,4 @@
+import { generate } from "../../server/src/modules/ai/provider.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -101,5 +102,29 @@ test(
     assert.equal(audioModel, "gpt-transcribe");
     const data = await send("audio/transcriptions", await audioForm());
     assert.ok(/^who is the top scorer[?.]?$/i.test(data.text.trim()));
+  },
+);
+
+test(
+  "I1 paid provider commentary passes factual validation",
+  {
+    skip:
+      enabled && process.env.RUN_COMMENTARY_CHECKS === "yes"
+        ? false
+        : "Requires explicit commentary authorization",
+  },
+  async () => {
+    assert.equal(textModel, "gpt-6-luna");
+    const result = await generate(secret("OPENAI_API_KEY_FILE"), textModel, {
+      kind: "wide",
+      batter: "Arin Das",
+      bowler: "Farhan Ali",
+      batRuns: 0,
+      extras: 1,
+      legal: false,
+      wicket: false,
+    });
+    assert.match(result.line, /Wide/);
+    assert.ok(result.line.length <= 140 && result.line.includes("1 extra"));
   },
 );
