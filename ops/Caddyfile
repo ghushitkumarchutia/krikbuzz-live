@@ -5,7 +5,7 @@
 		X-Content-Type-Options nosniff
 		Referrer-Policy no-referrer
 		Permissions-Policy "microphone=(self), camera=(), geolocation=()"
-		Content-Security-Policy "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+		Content-Security-Policy "default-src 'self'; connect-src 'self' wss://{http.request.hostport}; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
 	}
 	@backend path /api /api/* /ws
 	handle @backend {
