@@ -4,6 +4,7 @@ import type { AccountView } from "../auth/session.ts";
 
 type LandingProps = {
   user?: User;
+  children: React.ReactNode;
   onAccount: (view: AccountView) => void;
 };
 
@@ -82,7 +83,7 @@ function Brand() {
   );
 }
 
-export function LandingPage({ user, onAccount }: LandingProps) {
+export function LandingPage({ user, onAccount, children }: LandingProps) {
   return (
     <>
       <header className='bg-white'>
@@ -117,6 +118,7 @@ export function LandingPage({ user, onAccount }: LandingProps) {
         </nav>
       </header>
       <main>
+        {children}
         <section
           id='intro'
           tabIndex={-1}
@@ -189,7 +191,7 @@ export function LandingPage({ user, onAccount }: LandingProps) {
               How it works
             </h2>
             <span className='rounded-full border border-grass/20 px-3 py-1 text-xs font-semibold text-grass'>
-              Coming soon
+              Ask coming soon
             </span>
           </div>
           <ul className='mt-7 grid gap-4 md:grid-cols-3 lg:gap-6'>

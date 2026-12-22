@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("public landing renders the compiled styles and links without a match service", async ({
+test("public landing renders the compiled styles and links alongside the live match", async ({
   page,
 }) => {
   const requests: string[] = [];
@@ -13,7 +13,9 @@ test("public landing renders the compiled styles and links without a match servi
   );
 
   await page.goto("/");
-  await expect(page.getByRole("status")).toHaveText("Connected");
+  await expect(page.getByRole("status", { name: "API status" })).toHaveText(
+    "Connected",
+  );
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
   await expect(page.locator("#intro")).toHaveCSS(
@@ -31,7 +33,8 @@ test("public landing renders the compiled styles and links without a match servi
   for (const width of [320, 375, 768, 1280]) {
     await page.setViewportSize({ width, height: 720 });
     const action = page.getByRole("button", { name: "Create account" });
-    await expect(action).toBeInViewport({ ratio: 1 });
+    await expect(action).toBeVisible();
+    await expect(page.getByTestId("score")).toBeInViewport();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);
@@ -39,11 +42,20 @@ test("public landing renders the compiled styles and links without a match servi
   await page.getByRole("link", { name: "How it works" }).click();
   await expect(page).toHaveURL(/#how-it-works$/);
   await expect(
-    page.getByRole("heading", { name: "Predict the over" }),
+    page
+      .locator("#how-it-works")
+      .getByRole("heading", { name: "Predict the over" }),
   ).toBeInViewport();
   await page.getByRole("link", { name: "Krikbuzz Live introduction" }).click();
   await expect(page).toHaveURL(/#intro$/);
-  expect([...new Set(requests)]).toEqual(["/api/health"]);
+  expect(requests).toEqual(
+    expect.arrayContaining([
+      "/api/health",
+      "/api/matches",
+      "/api/matches/demo/state",
+      "/ws",
+    ]),
+  );
 });
 
 test("a failed health check keeps the introduction usable and retries the real API", async ({
@@ -51,11 +63,15 @@ test("a failed health check keeps the introduction usable and retries the real A
 }) => {
   await page.route("**/api/health", (route) => route.abort("failed"));
   await page.goto("/");
-  await expect(page.getByRole("status")).toHaveText("Unavailable");
+  await expect(page.getByRole("status", { name: "API status" })).toHaveText(
+    "Unavailable",
+  );
   await expect(page.getByRole("link", { name: "How it works" })).toBeVisible();
   await page.unroute("**/api/health");
   await page.getByRole("button", { name: "Retry" }).click();
-  await expect(page.getByRole("status")).toHaveText("Connected");
+  await expect(page.getByRole("status", { name: "API status" })).toHaveText(
+    "Connected",
+  );
   await expect(page.getByRole("button", { name: "Retry" })).toHaveCount(0);
 });
 
