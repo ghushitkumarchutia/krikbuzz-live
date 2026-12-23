@@ -11,6 +11,17 @@ export const params = {
   },
 };
 
+export function validateText(value: string) {
+  if (
+    /\p{Cs}/u.test(value) ||
+    !value.replace(/[\s\p{Cf}]/gu, "") ||
+    /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(
+      value,
+    )
+  )
+    throw new HttpError(400, "INVALID_INPUT", "Enter readable text.");
+}
+
 export function keyOf(req: FastifyRequest) {
   const key = req.headers["idempotency-key"];
   if (Array.isArray(key) || key?.includes(","))

@@ -35,6 +35,7 @@ const initial: Snapshot = {
   roster: [],
   serverTimeMs: 0,
   balls: [],
+  chat: [],
 };
 function delivery(seq: number): Ball {
   return {
@@ -96,4 +97,31 @@ test("excess future records force reconnect from last contiguous sequence", () =
     assert.equal(stream.receive(delivery(i)), "gap");
   assert.equal(stream.receive(delivery(130)), "reconnect");
   assert.equal(stream.current().lastSeq, 0);
+});
+
+test("chat revisions are bounded and deduplicated without moving the delivery cursor", () => {
+  const stream = sequence(initial, () => {});
+  for (let i = 1; i <= 55; i++) {
+    const message = {
+      id: String(i),
+      rev: i,
+      name: "Fan",
+      text: "Great play",
+      sentAtMs: i,
+      userId: "u",
+    };
+    const event = {
+      type: "chat" as const,
+      matchId: "demo",
+      rev: i,
+      throughSeq: 0,
+      payload: message,
+    };
+    assert.equal(stream.receive(event), "ok");
+    assert.equal(stream.receive(event), "ok");
+  }
+  assert.equal(stream.current().lastSeq, 0);
+  assert.equal(stream.current().lastRev, 55);
+  assert.equal(stream.current().chat.length, 50);
+  assert.equal(stream.current().chat[0]?.id, "6");
 });

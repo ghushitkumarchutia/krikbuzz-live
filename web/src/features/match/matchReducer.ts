@@ -20,7 +20,11 @@ export function matchReducer(data: Snapshot, event: Ball | Update): Snapshot {
       event.type === "commentary"
         ? patchLine(data.balls, event.payload.ballSeq, event.payload.line)
         : data.balls;
-    return { ...data, lastRev: event.rev, balls };
+    const chat =
+      event.type === "chat" && !data.chat.some((m) => m.id === event.payload.id)
+        ? [...data.chat.slice(-49), event.payload]
+        : data.chat;
+    return { ...data, lastRev: event.rev, balls, chat };
   }
   if (event.seq !== data.lastSeq + 1) return data;
   const next = event.innings !== data.current.innings;

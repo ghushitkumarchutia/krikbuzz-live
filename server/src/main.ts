@@ -24,6 +24,9 @@ const stopHub = upgrades(app.server, pool, settings, hub);
 let stopTicks: () => void = () => {};
 const cleanup = setInterval(async () => {
   try {
+    await pool.query(
+      "DELETE FROM chat_reservations WHERE expires_at <= clock_timestamp()",
+    );
     await pool.query("DELETE FROM sessions WHERE expires_at <= now()");
     await pool.query("DELETE FROM rate_windows WHERE expires_at <= now()");
     await pool.query("DELETE FROM request_keys WHERE expires_at <= now()");

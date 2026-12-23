@@ -1,3 +1,4 @@
+import { HttpError } from "../../middleware/errors.ts";
 import { commentaryFormat, type Facts } from "./schemas.ts";
 import { instructions } from "./prompts.ts";
 import { verifiedLine } from "./validate.ts";
@@ -47,18 +48,21 @@ export function commentaryRequest(model: string, ball: Facts) {
   };
 }
 
-export async function generate(key: string, model: string, ball: Facts) {
+type Task = "commentary" | "moderation" | "ask";
+const deadlines = { commentary: 5000, moderation: 4000, ask: 6000 };
+
+async function output(key: string, task: Task, request: object) {
   const start = performance.now();
   try {
     const response = await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
       redirect: "error",
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(deadlines[task]),
       headers: {
         authorization: "Bearer " + key,
         "content-type": "application/json",
       },
-      body: JSON.stringify(commentaryRequest(model, ball)),
+      body: JSON.stringify(request),
     });
     const data = await bounded(response);
     if (!response.ok) {
@@ -99,22 +103,94 @@ export async function generate(key: string, model: string, ball: Facts) {
       !/^gpt-6-luna(?:-[\d-]+)?$/.test(data.model)
     )
       throw new ProviderError("invalid_output");
-    const line = verifiedLine(JSON.parse(parts[0].text), ball);
-    if (!line) throw new ProviderError("invalid_output");
+    const value: unknown = JSON.parse(parts[0].text);
     const usage = data.usage?.total_tokens;
     console.info(
       JSON.stringify({
-        task: "commentary",
+        task,
         model: data.model,
         durationMs: Math.ceil(performance.now() - start),
         tokens: Number.isSafeInteger(usage) ? usage : null,
       }),
     );
-    return { line, model: data.model as string };
+    return { value, model: data.model as string };
   } catch (error) {
     if (error instanceof ProviderError) throw error;
     throw new ProviderError(
       error instanceof SyntaxError ? "invalid_output" : "transient",
     );
   }
+}
+export async function generate(key: string, model: string, ball: Facts) {
+  const result = await output(
+    key,
+    "commentary",
+    commentaryRequest(model, ball),
+  );
+  const line = verifiedLine(result.value, ball);
+  if (!line) throw new ProviderError("invalid_output");
+  return { line, model: result.model };
+}
+
+export type Respond = (
+  task: "moderation" | "ask",
+  instructions: string,
+  data: object,
+  format: object,
+) => Promise<unknown>;
+
+export function interactive(key: string | null, model: string): Respond {
+  return async (task, instructions, data, format) => {
+    if (!key) throw new ProviderError("configuration");
+    const response = await output(key, task, {
+      model,
+      store: false,
+      reasoning: { effort: "none" },
+      max_output_tokens: task === "ask" ? 200 : 64,
+      instructions,
+      input: JSON.stringify(data),
+      text: { format },
+    });
+    return response.value;
+  };
+}
+
+export function capacity(task: "ask" | "moderation") {
+  const limit = task === "ask" ? 4 : 8;
+  let active = 0;
+  let retryAt = 0;
+  return async function run<T>(work: () => Promise<T>) {
+    if (active >= limit || Date.now() < retryAt)
+      throw new HttpError(
+        503,
+        "AI_BUSY",
+        "Service busy. Please retry shortly.",
+        Math.max(1, Math.ceil((retryAt - Date.now()) / 1000)),
+      );
+    active++;
+    try {
+      return await work();
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
+      const issue =
+        error instanceof ProviderError ? error : new ProviderError("transient");
+      if (issue.code === "transient") {
+        retryAt =
+          Date.now() +
+          Math.max(1000, issue.retryMs) +
+          Math.floor(Math.random() * 300);
+      }
+      console.warn(JSON.stringify({ task, code: issue.code }));
+      throw new HttpError(
+        503,
+        "AI_UNAVAILABLE",
+        task === "ask"
+          ? "Answers are unavailable. Please retry shortly."
+          : "Moderation is unavailable. Your message was not posted.",
+        Math.max(1, Math.ceil((retryAt - Date.now()) / 1000)),
+      );
+    } finally {
+      active--;
+    }
+  };
 }

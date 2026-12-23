@@ -39,7 +39,7 @@ export function registerErrors(app: FastifyInstance) {
         );
       } else {
         const dependency =
-          /^(08|22P|53|57|ECONN|EHOST|ENOTFOUND|ETIMEDOUT|55P03|42P01|40P01|40001)/.test(
+          /^(08|22P|53|57|ECONN|EHOST|ENOTFOUND|ETIMEDOUT|P0503|55P03|42P01|40P01|40001)/.test(
             error.code ?? "",
           ) ||
           error.message.includes("timeout exceeded when trying to connect");

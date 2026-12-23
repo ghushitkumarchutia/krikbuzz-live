@@ -1,4 +1,4 @@
-import type { Ball, Board, Target, Result } from "./events.ts";
+import type { Ball, Board, Target, Result, ChatMessage } from "./events.ts";
 import type { Bucket } from "./cricket.ts";
 
 export type PickRequest = Target & { bucket: Bucket };
@@ -42,6 +42,7 @@ export type Snapshot = Match & {
   current: Card;
   previous: Card | null;
   balls: Delivery[];
+  chat: ChatMessage[];
   leaderboard: Ranking[];
   roster: { id: number; name: string; team: string }[];
 };

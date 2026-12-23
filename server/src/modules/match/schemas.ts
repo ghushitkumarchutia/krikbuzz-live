@@ -71,6 +71,14 @@ const delivery = {
 const balls = array(
   object({ ...delivery, commentary: optionalText, commentaryStatus: text }),
 );
+export const chatMessage = object({
+  id: text,
+  userId: text,
+  name: text,
+  text,
+  sentAtMs: number,
+  rev: number,
+});
 export const rankingRows = array(
   object({ rank: number, userId: text, name: text, points: number }),
 );
@@ -86,6 +94,7 @@ export const matchResponses = {
       previous: { ...card, nullable: true },
       roster: array(object({ id: number, name: text, team: text })),
       leaderboard: rankingRows,
+      chat: array(chatMessage),
     }),
   },
 };

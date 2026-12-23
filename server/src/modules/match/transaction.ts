@@ -38,6 +38,13 @@ export async function withLockedMatch<T>(
     });
   }
 
+  return retryTransaction(pool, attempt);
+}
+
+export async function retryTransaction<T>(
+  pool: Pool,
+  attempt: (client: PoolClient) => Promise<T>,
+) {
   for (let retry = 0; ; retry++) {
     try {
       return await transaction(pool, attempt);

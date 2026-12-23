@@ -7,6 +7,7 @@ import type {
 } from "../../../../shared/contract.ts";
 import { transaction } from "../../database/postgres.ts";
 import { HttpError } from "../../middleware/errors.ts";
+import { recentMessages } from "../chat/messages.ts";
 import { leaderboard } from "../predictions/leaderboard.ts";
 import { scoreboard } from "./scoring.ts";
 import { heads, serialize } from "./serialize.ts";
@@ -130,6 +131,7 @@ export function state(pool: Pool, id: string): Promise<Snapshot> {
       ).rows,
       balls: await history(client, id),
       leaderboard: await leaderboard(client, id),
+      chat: await recentMessages(client, id),
     };
   });
 }

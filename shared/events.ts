@@ -25,7 +25,16 @@ export type Ball = Target & {
   score: Board & { battingTeam: string; target: number | null; result: Result };
   predictionTarget: Target;
 };
+export type ChatMessage = {
+  id: string;
+  userId: string;
+  name: string;
+  text: string;
+  sentAtMs: number;
+  rev: number;
+};
 export type Update = { matchId: string; rev: number; throughSeq: number } & (
+  | { type: "chat"; payload: ChatMessage }
   | { type: "leaderboard"; payload: Target }
   | { type: "commentary"; payload: { ballSeq: number; line: string } }
 );

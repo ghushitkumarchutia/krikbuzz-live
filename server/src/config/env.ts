@@ -26,6 +26,17 @@ export function redisSettings() {
   return { prefix, url: secret("REDIS_URL_FILE") };
 }
 
+export function interactiveSettings() {
+  const enabled = process.env.INTERACTIVE_AI_ENABLED ?? "false";
+  const model = process.env.OPENAI_TEXT_MODEL ?? "gpt-6-luna";
+  if (!["true", "false"].includes(enabled) || model !== "gpt-6-luna")
+    throw new Error("Invalid interactive AI configuration");
+  return {
+    model,
+    key: enabled === "true" ? secret("OPENAI_API_KEY_FILE") : null,
+  };
+}
+
 export function workerSettings() {
   const enabled = process.env.COMMENTARY_ENABLED ?? "false";
   const model = process.env.OPENAI_TEXT_MODEL ?? "gpt-6-luna";

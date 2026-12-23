@@ -12,6 +12,7 @@ export async function migrate(pool: Pool) {
     "003_predictions.sql",
     "004_updates_jobs.sql",
     "005_live.sql",
+    "005_chat.sql",
   ];
   const found = (await readdir(dir)).filter((name) => name.endsWith(".sql"));
   if (

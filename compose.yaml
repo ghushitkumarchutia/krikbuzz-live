@@ -68,7 +68,10 @@ services:
       REDIS_PREFIX: ${REDIS_PREFIX:-krikbuzz}
       DEMO_INTERVAL_MS: ${DEMO_INTERVAL_MS:-2400}
       HEAD_POLL_MS: ${HEAD_POLL_MS:-200}
-    secrets: [api_url, redis_url]
+      INTERACTIVE_AI_ENABLED: "${INTERACTIVE_AI_ENABLED:-false}"
+      OPENAI_TEXT_MODEL: ${OPENAI_TEXT_MODEL:-gpt-6-luna}
+      OPENAI_API_KEY_FILE: /run/secrets/openai_key
+    secrets: [api_url, redis_url, openai_key]
     networks: [edge, data]
     depends_on:
       migrate: { condition: service_completed_successfully }

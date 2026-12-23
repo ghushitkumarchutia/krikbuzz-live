@@ -1,8 +1,10 @@
 export class RequestError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  readonly retryAfter: number;
+  constructor(status: number, message: string, retryAfter = 0) {
     super(message);
     this.status = status;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -31,6 +33,7 @@ export async function request<T>(
     throw new RequestError(
       response.status,
       data?.error?.message ?? "Request failed. Please retry.",
+      Number(response.headers.get("Retry-After")) || 0,
     );
   return data;
 }

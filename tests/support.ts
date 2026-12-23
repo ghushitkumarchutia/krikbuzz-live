@@ -54,6 +54,8 @@ export async function fixture(owner: Pool) {
   async function remove() {
     await transaction(owner, async (client) => {
       for (const table of [
+        "chat_messages",
+        "chat_reservations",
         "commentaries",
         "jobs",
         "match_updates",
@@ -68,7 +70,7 @@ export async function fixture(owner: Pool) {
       await client.query("DELETE FROM matches WHERE id=$1", [id]);
       await client.query(
         "DELETE FROM request_keys WHERE operation=ANY($1::text[])",
-        [["simulate/" + id, "predict/" + id]],
+        [["simulate/" + id, "predict/" + id, "chat/" + id]],
       );
     });
   }

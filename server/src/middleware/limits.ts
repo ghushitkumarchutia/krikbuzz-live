@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from "pg";
 import { HttpError } from "./errors.ts";
 
 export async function reserve(
-  pool: Pool,
+  pool: Pool | PoolClient,
   scope: string,
   value: string,
   limit: number,
