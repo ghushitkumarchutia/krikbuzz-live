@@ -9,13 +9,17 @@ import { upgrades } from "../server/src/realtime/upgrade.ts";
 import { counters } from "../server/src/observability/metrics.ts";
 import type { Ball, Update } from "../shared/events.ts";
 
-export async function launch(db: Pool, instance: string) {
+export async function launch(
+  db: Pool,
+  instance: string,
+  respond?: Parameters<typeof buildApp>[4],
+) {
   const settings = { ...config(), instance };
   const metrics = counters();
   const hub = rooms(db, metrics, () => {});
   const redis = redisBridge(() => {}, hub.notice, hub.poll);
   await redis.start();
-  const app = await buildApp(db, settings, false, redis.notify);
+  const app = await buildApp(db, settings, false, redis.notify, respond);
   const stop = upgrades(app.server, db, settings, hub);
   const base = await app.listen({ host: "127.0.0.1", port: 0 });
   return {

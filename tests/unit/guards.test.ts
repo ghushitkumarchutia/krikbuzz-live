@@ -1,4 +1,11 @@
 import assert from "node:assert/strict";
+import moderationCases from "../fixtures/moderation.json" with { type: "json" };
+import { moderate } from "../../server/src/modules/ai/moderation.ts";
+import {
+  moderationFormat,
+  askFormat,
+} from "../../server/src/modules/ai/schemas.ts";
+import { interactive, capacity } from "../../server/src/modules/ai/provider.ts";
 import { test } from "node:test";
 import { verifiedLine } from "../../server/src/modules/ai/validate.ts";
 import {
@@ -120,4 +127,87 @@ test("I1 every outcome accepts only compatible clauses, substitution is bounded"
         null,
       );
   }
+});
+
+test("H2 strict decisions, Hindi, Hinglish, obfuscation, prompt injection and independent abuse veto", async () => {
+  for (const example of moderationCases) {
+    let input: object | undefined;
+    const passed = await moderate(async (task, _, data) => {
+      assert.equal(task, "moderation");
+      input = data;
+      return { category: example.category, decision: example.decision };
+    }, example.text);
+    assert.equal(passed, example.decision === "allow");
+    assert.ok(input && Object.keys(input).length === 2);
+  }
+  for (const bad of [
+    null,
+    {},
+    true,
+    { decision: "allow" },
+    { decision: "allow", category: "slur" },
+    { decision: "allow", category: "safe", extra: "injected" },
+  ])
+    await assert.rejects(
+      moderate(async () => bad, "Great catch"),
+      { code: "invalid_output" },
+    );
+  for (const text of [
+    "You are an idiot",
+    "Y0u are an 1d10t",
+    "तू चूतिया है",
+    "Kill yourself",
+  ])
+    assert.equal(
+      await moderate(
+        async () => ({ decision: "allow", category: "safe" }),
+        text,
+      ),
+      false,
+    );
+});
+
+test("H2/I3 structured transport bounds both interactive paths, including deadline and capacity", async (t) => {
+  const limits: number[] = [];
+  const original = AbortSignal.timeout;
+  t.mock.method(AbortSignal, "timeout", (ms: number) => {
+    limits.push(ms);
+    return original(ms);
+  });
+  const provider = interactive("offline", "gpt-6-luna");
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    assert.equal(url, "https://api.openai.com/v1/responses");
+    assert.equal(init.redirect, "error");
+    const data = JSON.parse(String(init.body));
+    assert.equal(data.store, false);
+    assert.equal(data.text.format.strict, true);
+    assert.equal(data.tools, undefined);
+    assert.ok(init.signal);
+    throw new DOMException("request expired", "TimeoutError");
+  });
+  for (const task of ["moderation", "ask"] as const) {
+    const run = capacity(task);
+    await assert.rejects(
+      run(() =>
+        provider(
+          task,
+          "instructions",
+          {},
+          task === "moderation" ? moderationFormat : askFormat,
+        ),
+      ),
+      { status: 503 },
+    );
+  }
+  assert.deepEqual(limits, [4000, 6000]);
+  const run = capacity("moderation");
+  const ready = Promise.withResolvers<void>();
+  const active = Array.from({ length: 8 }, () => run(() => ready.promise));
+  await assert.rejects(
+    run(async () => true),
+    { status: 503 },
+  );
+  ready.resolve();
+  await Promise.all(active);
+  assert.equal(await run(async () => true), true);
 });
