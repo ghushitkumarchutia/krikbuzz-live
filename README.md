@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-Krikbuzz Live is a mobile-first cricket match centre for India AI Open. This checkout covers **Day 2, Durable live feed, realtime and predictions**. Opening `/` starts a public `demo` feed. Sign in as a fan to predict or as the private administrator to advance one delivery. The introduction and account panel remain available while play continues.
+Krikbuzz Live is a mobile-first cricket match centre for India AI Open. This checkout covers **Day 3, mandatory product integration**. Opening `/` starts a public `demo` feed. Sign in as a fan to predict or as the private administrator to advance one delivery. Read the public chat, join as a fan or ask a question against the match ledger. Posting and supported AI answers require a configured provider. The introduction and account panel remain available while play continues.
 
 ## Local setup
 
@@ -25,7 +25,7 @@ npm run dev
 
 Open [the development app](http://localhost:5173). Vite proxies HTTP to Fastify on port 3000. Use the exact localhost origin. This starts Vite, one API with its scheduler and a separate worker. Prefer one startup mode at a time. The API schedules even with zero WebSocket clients. Stop it with Ctrl+C. PostgreSQL and Redis bind to loopback on 55432 and 56379.
 
-`npm run setup:local` copies [.env.example](.env.example) only if `.env` is absent. It creates environment-specific credentials, VAPID keys and test logins under the private, ignored `.local` directory. Existing files are preserved. For an existing Day 1 checkout, rerun setup, storage startup, worker bootstrap, migration, seed and provisioning in that order. Bootstrap creates a separate worker role and a read-only backup role. The ordered migration list in `scripts/migrate.ts` includes the new `005_live.sql` for runtime grants and delivery auditing. Versions use the full filename, preserving the existing SQL checksums and the plan’s future filenames. Do not upload this directory, copy it to production, or publish the generated passwords. The application and migration owner use separate PostgreSQL roles. Only the one-shot provisioning script can create the private administrator through the setup process.
+`npm run setup:local` copies [.env.example](.env.example) only if `.env` is absent. It creates environment-specific credentials, VAPID keys and test logins under the private, ignored `.local` directory. Existing files are preserved. For an existing Day 1 checkout, rerun setup, storage startup, worker bootstrap, migration, seed and provisioning in that order. Bootstrap creates a separate worker role and a read-only backup role. The ordered migration list in `scripts/migrate.ts` includes `005_live.sql` for delivery auditing followed by `005_chat.sql` for chat admission and publication. Versions use the full filename, preserving the existing SQL checksums and the plan’s future filenames. Do not upload this directory, copy it to production, or publish the generated passwords. The application and migration owner use separate PostgreSQL roles. Only the one-shot provisioning script can create the private administrator through the setup process.
 
 | Local account | Sign-in                   | Password                                     |
 | ------------- | ------------------------- | -------------------------------------------- |
@@ -39,15 +39,15 @@ A new fan can also register through the browser. Passwords must have 15–128 ch
 
 Use the root package and lockfile for the API, browser and scripts. Paths below are relative to the repository root.
 
-| Location                                         | Responsibility                                                                                                                                                                                                                                                           |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `server/src/main.ts` and `server/src/app.ts`     | Process lifecycle and Fastify assembly, including `GET /api/health`.                                                                                                                                                                                                     |
-| `server/src/` infrastructure                     | `config/` validates the environment, `database/` manages PostgreSQL, `middleware/` handles common request checks and `observability/` holds structured logging.                                                                                                          |
-| `server/src/modules/`                            | Authentication, delivery transactions, predictions, AI requests and factual validation. The push folder contains only the dependency declaration at this stage.                                                                                                          |
-| `server/src/realtime/` and `server/src/workers/` | Ordered WebSocket fan-out, Redis notices and PostgreSQL repair. A separate process leases commentary work.                                                                                                                                                               |
-| `shared/`                                        | HTTP types, ordered events and the three prediction labels. The independent examples in `tests/fixtures/` define expected behavior.                                                                                                                                      |
-| `web/src/`                                       | `features/` holds the landing page, account panel, match centre and predictions. `realtime/socket.ts` resumes from applied cursors. `components/ConnectionStatus.tsx` uses the HTTP client in `services/api.ts` to check service availability and retry after a failure. |
-| `db/` and `scripts/`                             | Versioned SQL, the demo seed, one-shot setup commands and the local development launcher.                                                                                                                                                                                |
+| Location                                         | Responsibility                                                                                                                                                                                                                                                                      |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `server/src/main.ts` and `server/src/app.ts`     | Process lifecycle and Fastify assembly, including `GET /api/health`.                                                                                                                                                                                                                |
+| `server/src/` infrastructure                     | `config/` validates the environment, `database/` manages PostgreSQL, `middleware/` handles common request checks and `observability/` holds structured logging.                                                                                                                     |
+| `server/src/modules/`                            | Authentication, delivery transactions, predictions, chat reservations, AI requests and factual validation. The push folder contains only the dependency declaration at this stage.                                                                                                  |
+| `server/src/realtime/` and `server/src/workers/` | Ordered WebSocket fan-out, Redis notices and PostgreSQL repair. A separate process leases commentary work.                                                                                                                                                                          |
+| `shared/`                                        | HTTP types, ordered events and the three prediction labels. The independent examples in `tests/fixtures/` define expected behavior.                                                                                                                                                 |
+| `web/src/`                                       | `features/` holds the landing page, account panel, match centre, predictions, chat and Ask. `realtime/socket.ts` resumes from applied cursors. `components/ConnectionStatus.tsx` uses the HTTP client in `services/api.ts` to check service availability and retry after a failure. |
+| `db/` and `scripts/`                             | Versioned SQL, the demo seed, one-shot setup commands and the local development launcher.                                                                                                                                                                                           |
 
 The [Tailwind 4.3.5 release](https://github.com/tailwindlabs/tailwindcss/releases/tag/v4.3.5) and [matching Vite plugin](https://raw.githubusercontent.com/tailwindlabs/tailwindcss/v4.3.5/packages/@tailwindcss-vite/package.json) are pinned in the root development dependencies. `npm ci` installs both. Vite uses the [official Tailwind integration](https://tailwindcss.com/docs/installation/using-vite) with `web/src/styles/tailwind.css` as the only stylesheet entry. Keep complete utility names in the React source.
 
@@ -76,22 +76,48 @@ The [local HTTPS app](https://localhost:8443) uses Caddy's local CA. A browser w
 
 The [CI workflow](.github/workflows/ci.yml) builds and validates the project on Ubuntu. Its hosted run requires a push. The reference contract is in [tests/fixtures/contract.json](tests/fixtures/contract.json). The browser connects directly through Caddy. Use the exact URL and query names below for contract clients.
 
-| Method and path                                          | Body or authorization               | Successful result                                                                                                  |
-| -------------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `GET /api/health`                                        | Public                              | `{"status":"ok"}`                                                                                                  |
-| `POST /api/auth/signup`                                  | JSON `{email,password,name}`        | `{token,user}` with role `fan`                                                                                     |
-| `POST /api/auth/login`                                   | JSON `{email,password}`             | `{token,user}` with the stored role                                                                                |
-| `POST /api/auth/logout`                                  | `Authorization: Bearer <token>`     | `{"status":"ok"}` and revocation                                                                                   |
-| `GET /api/matches`                                       | Public                              | `{matches}` with `demo`, live score, cursors, target and database time                                             |
-| `GET /api/matches/:id/balls?since=<seq>`                 | Public, default 0                   | `{balls}` with every subsequent committed ball in ascending order                                                  |
-| `/ws?matchId=<id>&since=<seq>`                           | Raw WebSocket                       | One `type=ball` JSON frame per delivery. Optional `updatesSince=<rev>` adds ordered ranking and commentary frames. |
-| `GET /api/matches/:id/state` and `/history?before=<seq>` | Public                              | Consistent snapshot and previous 60 deliveries respectively                                                        |
-| `POST /api/matches/:id/predictions`                      | Fan Bearer, `{innings,over,bucket}` | `{prediction}`. A duplicate or closed target returns 409.                                                          |
-| `GET /api/matches/:id/predictions/me`                    | Fan Bearer                          | `{predictions}` ordered by newest target                                                                           |
-| `GET /api/matches/:id/leaderboard`                       | Public                              | `{leaderboard}` with shared ranks, stable user IDs, display names and points                                       |
-| `POST /api/matches/:id/simulate`                         | Admin Bearer, empty body or `{}`    | `{ball}` after commit                                                                                              |
+| Method and path                                          | Body or authorization                                        | Successful result                                                                                                          |
+| -------------------------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/health`                                        | Public                                                       | `{"status":"ok"}`                                                                                                          |
+| `POST /api/auth/signup`                                  | JSON `{email,password,name}`                                 | `{token,user}` with role `fan`                                                                                             |
+| `POST /api/auth/login`                                   | JSON `{email,password}`                                      | `{token,user}` with the stored role                                                                                        |
+| `POST /api/auth/logout`                                  | `Authorization: Bearer <token>`                              | `{"status":"ok"}` and revocation                                                                                           |
+| `GET /api/matches`                                       | Public                                                       | `{matches}` with `demo`, live score, cursors, target and database time                                                     |
+| `GET /api/matches/:id/balls?since=<seq>`                 | Public, default 0                                            | `{balls}` with every subsequent committed ball in ascending order                                                          |
+| `/ws?matchId=<id>&since=<seq>`                           | Raw WebSocket                                                | One `type=ball` JSON frame per delivery. Optional `updatesSince=<rev>` adds ordered chat, ranking and commentary frames.   |
+| `GET /api/matches/:id/state` and `/history?before=<seq>` | Public                                                       | Consistent snapshot and previous 60 deliveries respectively                                                                |
+| `POST /api/matches/:id/predictions`                      | Fan Bearer, `{innings,over,bucket}`                          | `{prediction}`. A duplicate or closed target returns 409.                                                                  |
+| `GET /api/matches/:id/predictions/me`                    | Fan Bearer                                                   | `{predictions}` ordered by newest target                                                                                   |
+| `GET /api/matches/:id/leaderboard`                       | Public                                                       | `{leaderboard}` with shared ranks, stable user IDs, display names and points                                               |
+| `POST /api/matches/:id/simulate`                         | Admin Bearer, empty body or `{}`                             | `{ball}` after commit                                                                                                      |
+| `POST /api/matches/:id/chat`                             | Fan Bearer, `{text}`                                         | `{message}` on acceptance, 422 for abuse, 429 and `Retry-After` for throttling, 503 if no moderation decision is available |
+| `POST /api/matches/:id/ask`                              | Public, `{question}`. A supplied Bearer token must be valid. | `{answer}` for grounded answers and factual refusals. Provider failures return 503.                                        |
 
 The returned user contains only `id,email,name,role`. Failures use `{error:{code,message}}` and an `X-Request-Id` header. Signup accepts ten attempts per IP per minute. Login limits are ten failures per normalized account and 60 per IP per ten minutes. A 429 includes `Retry-After`.
+
+## Architecture and trust boundaries
+
+```mermaid
+flowchart LR
+  Browser[React client] <-->|HTTPS and WSS| Edge[Caddy]
+  Edge <--> A[API and hub A]
+  Edge <--> B[API and hub B]
+  A <--> DB[(PostgreSQL)]
+  B <--> DB
+  A <--> Redis[Redis heads]
+  B <--> Redis
+  Worker[Commentary worker] <--> DB
+  Worker --> Redis
+  A -->|Chat and Ask| AI[OpenAI Responses]
+  B -->|Chat and Ask| AI
+  Worker -->|Single ball| AI
+```
+
+**Fan chat.** Each replica locks the fan before counting messages in the last ten seconds and unexpired reservations for the match. The sixth occupied slot returns 429. A ten-second reservation holds no message text. The server releases the transaction before classification, then rechecks the fan, session and reservation while finalizing. The message, revision and optional 24-hour retry key commit together. A separate budget limits failed attempts to 30 per fan per minute. The snapshot contains the latest 50 messages. The client deduplicates by message ID and pauses scrolling when the reader moves away from the latest message.
+
+**Ask the match.** Ask about the top scorer, score, wickets, overs, run rate, a named batter, last delivery, completed over total, target or runs needed. Use full player names and specify an innings when relevant. The API captures the current round, roster and sequence before inference. The model selects an intent, scope, entity and permitted sentence. The server checks them against the question, runs fixed parameterized queries through the captured sequence and fills the slots. Batting runs exclude extras. Round leaders include dismissed players and every tie. Unknown or ambiguous requests receive “I can’t answer that from the stored match data.” Unsupported questions can be refused before inference. The accepted phrasing is deliberately constrained and may refuse an unfamiliar paraphrase.
+
+**Provider isolation.** A replica allows eight classifications and four questions concurrently. Deadlines are four and six seconds respectively. Ask permits 20 attempts per principal or anonymous IP per minute. Chat messages and questions accept 1–500 nonblank Unicode characters. With AI enabled, message text, questions and relevant cricket inputs go to OpenAI. No session token, email or database credential is sent. Response storage is disabled. Check the [provider data policy](https://developers.openai.com/api/docs/guides/your-data) for retention details. Request logs exclude user text. Only the API and worker receive a server-side key.
 
 ## Provider verification
 
@@ -104,7 +130,7 @@ npm run test:live
 
 The default checks validate input configuration and audio locally. Live requests are skipped. Only after funding and permission are confirmed, provide `OPENAI_API_KEY_FILE` as a private file path, confirm project limits in the provider dashboard and explicitly opt in with `RUN_PROVIDER_CHECKS=yes npm run test:live`. That command sends a synthetic classification prompt and the WAV. Record latency, usage, rate-limit headers and the account quota without storing credentials. Include `RUN_COMMENTARY_CHECKS=yes` for a separate real commentary sample. A passing offline preflight gives no evidence of paid model access.
 
-`COMMENTARY_ENABLED=false` is the safe default. Set `OPENAI_API_KEY_FILE` to a private, readable file and enable dispatch only with explicit provider and billing approval. Restart the worker. The worker sends one delivery’s outcome and participants to the [Responses API](https://developers.openai.com/api/docs/guides/structured-outputs), enforces a five-second deadline, verifies allowed clauses and fills data slots from that delivery. No model call runs in the delivery transaction. Four slots claim 30-second leases. A disabled worker leaves jobs pending. Enabling it can incur charges for the entire backlog.
+`INTERACTIVE_AI_ENABLED=false` and `COMMENTARY_ENABLED=false` are independent defaults. Enable the first for Chat and Ask and the second for commentary. Leave both off for the local outage profile. Set a protected `OPENAI_API_KEY_FILE` outside the checkout for any authorized deployment and recreate the affected services. The browser never receives this key. Set `OPENAI_API_KEY_FILE` to a private, readable file and enable dispatch only with explicit provider and billing approval. Restart the worker. The worker sends one delivery’s outcome and participants to the [Responses API](https://developers.openai.com/api/docs/guides/structured-outputs), enforces a five-second deadline, verifies allowed clauses and fills data slots from that delivery. No model call runs in the delivery transaction. Four slots claim 30-second leases. A disabled worker leaves jobs pending. Enabling it can incur charges for the entire backlog.
 
 ## Scoring, replay and prediction rules
 
@@ -122,37 +148,42 @@ Use an optional `Idempotency-Key` for the same simulation or prediction retry fo
 
 Redis carries committed sequence and revision heads. Each hub also polls active matches every 200 ms. The browser resumes from its last contiguous cursors. Only the opt-in stream receives revisions. Each socket drains ordered history before live events. A slow reader pauses above 256 KiB and can reconnect after a 1013 close. See the [operations guide](ops/runbook.md) for diagnostics and backups.
 
-## Day 2 verification
+## Local verification
 
 The [local verification record](docs/verification.md) lists test counts, cadence, reconnection and load results, including unsuccessful timing checks.
 
 Run `TARGET_ORIGIN=https://localhost:8443 NODE_EXTRA_CA_CERTS="$PWD/.local/caddy-root.crt" npm run probe` then use the same variables for `npm run load:live`. The default run opens 50 plain WSS clients for at least ten minutes and 240 new balls. Record the environment via `LOAD_REGION` and `RELEASE_SHA`. Use a separate synchronized client for public testing. Run `npm run reconcile:load -- .local/live-<timestamp>` on the matching database, or supply a second path containing a headerless ordered SQL export of `seq,generatedAtMs`. Preserve inconclusive runs. Run `npm run verify:ledger -- --cadence` on a continuous acceptance interval and `--commentary` after an authorized drain.
 
-The local scope covers M1–M4, the responsive feed and G1. M6a has worker and guard tests, with real provider verification and backfill outstanding. Public deployment, an external load generator, hosted CI, operator notifications and off-host recovery remain unverified. Chat, Ask, AI summaries, push, offline installation and voice remain scheduled for subsequent days.
+For the mixed outage check on a disposable localhost project, supply `RUN_WRITE_LOAD=yes LOAD_TRAFFIC=outage` as well as the origin and CA. This creates a synthetic fan, submits picks and checks for 503 on chat and supported questions. The authorized `LOAD_TRAFFIC=mixed` profile expects successful model-backed traffic and creates public test messages. Use a dedicated test deployment. Keep the latency and SQL checks unchanged for both.
+
+The default browser suite exercises real provider outages on the disabled stack. The two-fan success test uses a test-only provider transport with PostgreSQL and Redis on the same local development stack. It creates a clearly labeled browser-check message. To check real AI on an authorized local stack, enable the interactive provider and use `RUN_PAID_BROWSER=yes`. The live corpus checks require `RUN_PROVIDER_CHECKS=yes` and `RUN_DAY3_CHECKS=yes`. The separate 100-ball sample requires `RUN_PROVIDER_CHECKS=yes` and `RUN_100_BALL_CHECK=yes`. For either, run `node --env-file=.env --test tests/live/day3.test.ts` against an isolated local database with the normal commentary worker disabled. Real model tests incur charges. Use only with explicit funding approval.
+
+The public deployment, independent mixed run, paid model quality and backlog drain, physical phone, VoiceOver, hosted CI, operator notifications and off-host recovery require separate evidence. Innings summaries, push, offline installation and voice remain scheduled for subsequent days.
 
 ### Evaluation ledger
 
-Day 1 established mobile access, role checks, PostgreSQL constraints and independent scoring fixtures across 10,000 attempts. Day 2 extends that baseline. These entries record coverage and do not claim competition points.
+Day 1 established mobile access, role checks, PostgreSQL constraints and independent scoring fixtures across 10,000 attempts. Days 2 and 3 extend that baseline. These entries record coverage and do not claim competition points.
 
-| Area and points                  | Implemented locally                                                              | Remaining gate                                                       |
-| -------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| Auth and roles · 10              | Fan and admin permissions, session revocation, audit and safe keyed retries      | Public verification                                                  |
-| Live feed and data model · 12    | Deadline contention, replay, legal balls, two-innings loop and persistent roster | Live cadence and operational checks                                  |
-| Realtime · 20                    | Raw WS, replay, backpressure, cross-hub polling and Redis failover               | Independent public 50-client and mixed runs                          |
-| Predictions and leaderboard · 15 | First-attempt locking, unique picks, atomic points and live rankings             | Public concurrent verification                                       |
-| Fan chat · 10                    | Scheduled for Day 3                                                              | Moderation, rate limits and broadcast                                |
-| AI features · 18                 | M6a lease queue, real provider client and factual guard tests                    | Funded commentary, backlog drain and Day 3 Ask                       |
-| Engineering · 15                 | Type and build gates, browser tests, SQL checks, TLS, local backup and restore   | Hosted CI, deployment, architecture documentation and commit history |
-| G1 and G2                        | Two Redis-connected hubs                                                         | Public G1 evidence and innings summaries                             |
-| Bonus · +30                      | Dependency checks only                                                           | Wicket push, offline scorecard and voice Ask                         |
+| Area and points                  | Implemented locally                                                              | Remaining gate                               |
+| -------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------- |
+| Auth and roles · 10              | Fan and admin permissions, session revocation, audit and safe keyed retries      | Public verification                          |
+| Live feed and data model · 12    | Deadline contention, replay, legal balls, two-innings loop and persistent roster | Live cadence and operational checks          |
+| Realtime · 20                    | Raw WS, replay, backpressure, cross-hub polling and Redis failover               | Independent public 50-client and mixed runs  |
+| Predictions and leaderboard · 15 | First-attempt locking, unique picks, atomic points and live rankings             | Public concurrent verification               |
+| Fan chat · 10                    | Per-match reservations, cross-hub limits, conditional publication and replay     | Live provider moderation accuracy            |
+| AI features · 18                 | Commentary leases, grounded Ask, adversarial fixtures and recovery               | Real provider checks and drained backlog     |
+| Engineering · 15                 | Type and build gates, browser tests, SQL checks, TLS, local backup and restore   | Hosted CI, public deployment and history     |
+| G1 and G2                        | Two Redis-connected hubs                                                         | Public G1 evidence and innings summaries     |
+| Bonus · +30                      | Dependency checks only                                                           | Wicket push, offline scorecard and voice Ask |
 
 ## AI usage log
 
-| Date        | Assistance                                                                                                      | Verification and decision                                                                                                                                                                                                      |
-| ----------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 21 Dec 2026 | Codex assisted with specification review, technical research, architecture and scheduling.                      | Compared endpoint literals and evaluation allocations to the assigned brief. Kept the [earlier organizer cutoff](https://acciojob.com/aiopen/rules) for planning.                                                              |
-| 21 Dec 2026 | Codex assisted with Day 1 scaffolding, implementation, browser checks, SQL checks and troubleshooting.          | Checked exact npm versions, native builds and role isolation. Replaced a failed shell bootstrap with SQL, corrected a deprecated logger option and tested clean initialization. No deployed model result or commit is claimed. |
-| 21 Dec 2026 | Codex helped reorganize the existing sources, integrate Tailwind and build the public landing page.             | Confirmed the new compiled paths, repeated setup on a fresh database and corrected header wrapping at 320 pixels. Checked navigation, keyboard focus and recovery after a failed health request in Playwright.                 |
-| 22 Dec 2026 | Codex assisted with delivery transactions, socket replay, prediction settlement, the worker, UI and validation. | Verified the committed ledger, two independent hubs, SQL reconciliation, role boundaries and a disposable restore. Distinguished offline guard tests from paid generation.                                                     |
+| Date        | Assistance                                                                                                       | Verification and decision                                                                                                                                                                                                      |
+| ----------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 21 Dec 2026 | Codex assisted with specification review, technical research, architecture and scheduling.                       | Compared endpoint literals and evaluation allocations to the assigned brief. Kept the [earlier organizer cutoff](https://acciojob.com/aiopen/rules) for planning.                                                              |
+| 21 Dec 2026 | Codex assisted with Day 1 scaffolding, implementation, browser checks, SQL checks and troubleshooting.           | Checked exact npm versions, native builds and role isolation. Replaced a failed shell bootstrap with SQL, corrected a deprecated logger option and tested clean initialization. No deployed model result or commit is claimed. |
+| 21 Dec 2026 | Codex helped reorganize the existing sources, integrate Tailwind and build the public landing page.              | Confirmed the new compiled paths, repeated setup on a fresh database and corrected header wrapping at 320 pixels. Checked navigation, keyboard focus and recovery after a failed health request in Playwright.                 |
+| 22 Dec 2026 | Codex assisted with delivery transactions, socket replay, prediction settlement, the worker, UI and validation.  | Verified the committed ledger, two independent hubs, SQL reconciliation, role boundaries and a disposable restore. Distinguished offline guard tests from paid generation.                                                     |
+| 23 Dec 2026 | Codex assisted with the chat concurrency design, scoped queries, worker recovery, browser integration and tests. | Checked SQL races and fixture oracles. Isolated cooldown state between tests. Provider, device and deployment evidence is tracked separately.                                                                                  |
 
 Review the implementation, lockfile and selected paths before committing. Record corrections and resulting commit references. Preserve the original five-day sequence and distinguish local results from public verification.

@@ -1,6 +1,6 @@
-# Day 2 deployment and restore runbook
+# Day 3 deployment and restore runbook
 
-Run commands from the repository root. The local stack has two API and WebSocket instances, a continuous `demo` simulator and a separate commentary worker. PostgreSQL owns the scores, picks, jobs and replay history. Redis carries wakeups. Keep `COMMENTARY_ENABLED=false` for local checks without funded provider access. Public deployment and off-host backups require separate authorization.
+Run commands from the repository root. The local stack has two API and WebSocket instances, a continuous `demo` simulator and a separate commentary worker. PostgreSQL owns the scores, picks, jobs and replay history. Redis carries wakeups. Keep `INTERACTIVE_AI_ENABLED=false` and `COMMENTARY_ENABLED=false` for local checks without funded provider access. Public deployment and off-host backups require separate authorization.
 
 ## Start or recover locally
 
@@ -52,7 +52,7 @@ curl -sS --cacert .local/caddy-root.crt -o /dev/null -w '%{http_code}\n' https:/
 ```
 
 - `/` should load. Each health request should return HTTP 200 and exactly `{"status":"ok"}`. Look for both `api-a-` and `api-b-` prefixes in `X-Request-Id` across requests.
-- Public `/readyz` must return 404. [Caddy](Caddyfile) probes it privately on each replica. [API readiness](../server/src/app.ts) checks for `demo` and at least five migration records. The public health route and **Connected** indicator only confirm API reachability.
+- Public `/readyz` must return 404. [Caddy](Caddyfile) probes it privately on each replica. [API readiness](../server/src/app.ts) checks for `demo` and the applied `005_chat.sql` migration. The public health route and **Connected** indicator only confirm API reachability.
 - Use the [local browser checks](../README.md#local-https-and-verification) to verify the styled landing page, status retry, account forms, fan signup, admin login and sign-out. The tests create synthetic accounts. Run them only on local test data.
 
 Inspect the database without printing credentials or personal details.
@@ -68,7 +68,7 @@ SELECT role, count(*) FROM users WHERE NOT disabled GROUP BY role;
 SQL
 ```
 
-Expect five migrations, 11 players each for RIV and HIL, one active innings, one open target and at least two fans and one administrator. Before the first scheduler starts, `demo` is at 0/0 in innings 1. After startup both replicas contend for the next delivery even without viewers. Every 2.4 seconds a new attempt becomes due. Do not reset the match to reproduce the initial state.
+Expect six migrations, 11 players each for RIV and HIL, one active innings, one open target and at least two fans and one administrator. Before the first scheduler starts, `demo` is at 0/0 in innings 1. After startup both replicas contend for the next delivery even without viewers. Every 2.4 seconds a new attempt becomes due. Do not reset the match to reproduce the initial state.
 
 Run `npm run verify:ledger` to replay persisted outcomes, compare scores and aggregate points, and count missing commentary work. Confirm all application roles use different credentials. Run `docker compose exec -T api-a node -e "fetch('http://127.0.0.1:3000/internal/metrics').then(r=>r.json()).then(console.log)"` for each API, substituting `api-b` on the second call. With viewers on both instances, expect rising Redis notices, successful sends and few poll repairs. `/internal/metrics` must return 404 publicly.
 
@@ -93,6 +93,13 @@ Check `docker compose ps -a` and `docker compose logs --tail 50 migrate api-a ap
 - On a generation gap over three seconds, inspect scheduler warnings, database time, lock waits and storage before restarting an API. Recover a missing revision or delivery from the authoritative history. Never skip a hole or reuse a number.
 - If Redis is down, verify both hubs still deliver with rising poll repairs. Recover the subscriber, then check that Redis counters increase again. A client moving to another hub must resume from its last applied cursors.
 - If commentary age exceeds 30 seconds, check worker logs, outstanding jobs and provider quota. On configuration errors fix credentials or model availability before restarting. After addressing a persistent failure, requeue only reviewed `parked` commentary keys in bounded batches with `attempts=0`, `state='pending'`, `available_at=now()` and cleared `error_code`. Verify completed lines against the ledger. Keep summary jobs pending. Expired wicket work must stay expired.
+
+### Chat, Ask and commentary recovery
+
+- On 429 inspect `Retry-After`. Five accepted or reserved messages occupy a rolling ten-second window for each fan and match. Failed or blocked sends have a separate minute budget. A 422 never creates a chat record. For ambiguous delivery, retry with the original key and identical body.
+- On 503 check mounted key access, project quota and safe provider error codes. A pending reservation expires in ten seconds. Do not approve text manually or substitute a guessed answer. A 200 data refusal differs from an outage.
+- Inspect `npm run verify:ledger` for unresolved counts and the oldest ten sequence IDs. `npm run reconcile:commentary -- missing` restores up to 100 absent jobs using the API role. `npm run reconcile:commentary -- transient` returns up to 25 eligible parked jobs to the queue using the worker role. Use the corresponding compiled script in each container. A record marked done without a result needs investigation before any repair.
+- After fixing credentials or validating a prompt correction, use `REVIEWED_COMMENTARY=yes npm run reconcile:commentary -- configuration` or the same command with `invalid_output`. Confirm provider funding before reactivating paid dispatch. Check the resulting lines and revisions with `npm run verify:ledger -- --commentary` after drain. The disabled profile accumulates outstanding work by design.
 
 ## Rehearse a local database restore
 
@@ -169,7 +176,7 @@ Point the A record to the host. Publish AAAA only after testing IPv6 routing. Pr
 
 Use a private host file such as `/etc/krikbuzz/prod.env`. Set `SITE_HOST` to the hostname alone, `RELEASE_SHA` to the actual revision, `WEB_ROOT` to the absolute path of the matching built web directory and `SECRETS_DIR` to a protected absolute path outside the checkout. Clear conflicting [shell variables](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/) first. Never run `setup:local` on the host or copy development credentials.
 
-Prepare ten files under `SECRETS_DIR` and provide a separate private file at `OPENAI_API_KEY_FILE` for authorized commentary. Set `COMMENTARY_ENABLED=true` only on the authorized host with model access and budget confirmed. Restrict directory access to the operator and verify each mounted file is readable by its intended container user. Use independent, randomly generated passwords.
+Prepare ten files under `SECRETS_DIR` and provide a separate private file at `OPENAI_API_KEY_FILE` for authorized commentary. Enable `INTERACTIVE_AI_ENABLED=true` for Chat and Ask and `COMMENTARY_ENABLED=true` for background commentary only on the authorized host with model access and budget confirmed. Restrict directory access to the operator and verify each mounted file is readable by its intended container user. Use independent, randomly generated passwords.
 
 | Files                                             | Purpose                                                                                                                                                                                      |
 | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

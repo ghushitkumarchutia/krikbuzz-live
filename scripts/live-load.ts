@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
 import { WebSocket } from "ws";
+import { traffic } from "./mixed.ts";
 import { probe, target } from "./probe.ts";
 
 const origin = target();
@@ -63,6 +64,7 @@ function join(index: number) {
   });
   return { client, data };
 }
+let finishTraffic = await traffic(origin, errors);
 const clients = Array.from({ length: count }, (_, i) => join(i));
 const observations = clients.map((c) => c.data);
 const dir = ".local/live-" + start;
@@ -157,7 +159,10 @@ try {
   const p = (n: number) => times[Math.ceil(times.length * n) - 1]?.delay;
   const worst = times.at(-1);
   if (uncertain) errors.push("Uncertain clock offset");
+  const activity = await finishTraffic?.();
+  finishTraffic = undefined;
   const summary = {
+    activity,
     timingValid: uncertain === 0 && !errors.includes("Clock step"),
     uncertain,
     origin,
@@ -193,6 +198,7 @@ try {
     process.exitCode = 1;
 } finally {
   finished = true;
+  await finishTraffic?.();
   for (const { client } of clients) client.terminate();
   writeFileSync(
     dir + "/observations.json",
