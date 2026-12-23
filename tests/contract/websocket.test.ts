@@ -24,6 +24,10 @@ test("C1 raw WebSocket, origin, cursor, upgrade failure and public stream", asyn
   await until(() => plain.frames.length === 1);
   assert.equal(plain.frames[0]?.type, spec.socket.type);
   assert.deepEqual(plain.frames[0], ball);
+  assert.deepEqual(
+    Object.keys(plain.frames[0]!).sort(),
+    [...spec.balls.fields].sort(),
+  );
   assert.match(plain.connection, /^contract-/);
   plain.socket.send("write");
   assert.equal((await once(plain.socket, "close"))[0], 1008);

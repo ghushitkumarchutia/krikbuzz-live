@@ -104,7 +104,7 @@ export function LandingPage({ user, onAccount, children }: LandingProps) {
                 event.currentTarget.focus();
                 onAccount("login");
               }}
-              className='flex min-h-10 max-w-52 cursor-pointer items-center gap-2 rounded-full bg-pine px-3.5 text-sm font-semibold text-white hover:bg-grass sm:min-h-11 sm:px-6'
+              className='flex min-h-11 max-w-52 cursor-pointer items-center gap-2 rounded-full bg-pine px-3.5 text-sm font-semibold text-white hover:bg-grass sm:min-h-11 sm:px-6'
             >
               {user ? (
                 <span className='truncate'>
@@ -190,9 +190,6 @@ export function LandingPage({ user, onAccount, children }: LandingProps) {
             >
               How it works
             </h2>
-            <span className='rounded-full border border-grass/20 px-3 py-1 text-xs font-semibold text-grass'>
-              Ask coming soon
-            </span>
           </div>
           <ul className='mt-7 grid gap-4 md:grid-cols-3 lg:gap-6'>
             {features.map(({ title, description, icon }) => (

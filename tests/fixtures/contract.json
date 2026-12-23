@@ -22,13 +22,34 @@
     "method": "GET",
     "path": "/api/matches/:id/balls?since=<seq>",
     "envelope": "balls",
+    "fields": [
+      "type",
+      "matchId",
+      "seq",
+      "innings",
+      "over",
+      "delivery",
+      "legal",
+      "kind",
+      "batterId",
+      "bowlerId",
+      "batRuns",
+      "extras",
+      "runs",
+      "wicket",
+      "generatedAtMs",
+      "score",
+      "predictionTarget"
+    ],
     "exclusive": true
   },
   "socket": {
     "path": "/ws?matchId=<id>&since=<seq>",
     "type": "ball",
     "sequence": "seq",
-    "increasingInteger": true
+    "increasingInteger": true,
+    "updates": ["chat", "leaderboard", "commentary"],
+    "revisionFields": ["type", "matchId", "throughSeq", "rev", "payload"]
   },
   "predictions": {
     "method": "POST",
@@ -43,12 +64,21 @@
     "locksOnFirstAttempt": true,
     "maxPicksPerFanPerOver": 1
   },
-  "leaderboard": { "method": "GET", "path": "/api/matches/:id/leaderboard" },
+  "leaderboard": {
+    "method": "GET",
+    "path": "/api/matches/:id/leaderboard",
+    "envelope": "leaderboard"
+  },
   "chat": {
     "method": "POST",
     "path": "/api/matches/:id/chat",
     "keys": ["text"],
     "blocked": 422,
+    "role": "fan",
+    "envelope": "message",
+    "fields": ["id", "userId", "name", "text", "sentAtMs", "rev"],
+    "unavailable": 503,
+    "throttled": 429,
     "limit": 5,
     "windowSeconds": 10
   },
@@ -56,11 +86,15 @@
     "method": "POST",
     "path": "/api/matches/:id/ask",
     "keys": ["question"],
-    "envelope": "answer"
+    "envelope": "answer",
+    "public": true,
+    "refusal": "I can’t answer that from the stored match data.",
+    "limit": 20
   },
   "simulate": {
     "method": "POST",
     "path": "/api/matches/:id/simulate",
-    "role": "admin"
+    "role": "admin",
+    "envelope": "ball"
   }
 }

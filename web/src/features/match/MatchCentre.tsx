@@ -1,11 +1,15 @@
 import { useState } from "react";
 import type { AuthResponse } from "../../../../shared/contract.ts";
+import { Ask } from "../ask/Ask.tsx";
+import { Chat } from "../chat/Chat.tsx";
 import { Leaderboard } from "../predictions/Leaderboard.tsx";
 import { Predict } from "../predictions/Predict.tsx";
 import { AdminControls } from "./AdminControls.tsx";
 import { BallFeed } from "./BallFeed.tsx";
 import { Scorecard, InningsCard } from "./Scorecard.tsx";
 import { useMatch } from "./useMatch.ts";
+
+const sections = ["Feed", "Predict", "Rankings", "Chat", "Ask"];
 
 export function MatchCentre({
   session,
@@ -60,15 +64,30 @@ export function MatchCentre({
           </div>
         )}
         <nav
-          className='mb-4 grid grid-cols-3 rounded-xl bg-pine/10 p-1 lg:hidden'
+          aria-label='Jump to match section'
+          className='mb-4 hidden items-center gap-2 lg:flex'
+        >
+          {sections.map((name) => (
+            <a
+              key={name}
+              className='inline-flex min-h-11 items-center rounded-full border border-pine/20 bg-white px-5 text-sm font-bold text-grass hover:bg-lime focus-visible:outline-2 focus-visible:outline-grass'
+              href={"#match-" + name.toLowerCase()}
+            >
+              {name}
+            </a>
+          ))}
+        </nav>
+        <nav
+          className='mb-4 grid grid-cols-[1fr_1.2fr_1.4fr_1fr_1fr] rounded-xl bg-pine/10 p-1 lg:hidden'
           aria-label='Match sections'
         >
-          {["Feed", "Predict", "Rankings"].map((name) => (
+          {sections.map((name) => (
             <button
               key={name}
               aria-pressed={panel === name}
+              aria-controls={"match-" + name.toLowerCase()}
               className={
-                "min-h-11 cursor-pointer rounded-lg text-sm font-bold " +
+                "min-h-11 cursor-pointer rounded-lg text-xs min-[375px]:text-sm font-bold focus-visible:outline-2 focus-visible:outline-grass " +
                 (panel === name ? "bg-white text-pine shadow-sm" : "text-grass")
               }
               onClick={() => setPanel(name)}
@@ -85,8 +104,10 @@ export function MatchCentre({
             </button>
           </p>
         )}
-        <div className='grid gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]'>
+        <div className='grid gap-5 [&_[id^=match-]]:scroll-mt-48 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]'>
           <div
+            id='match-feed'
+            tabIndex={-1}
             className={panel === "Feed" ? "min-w-0" : "hidden min-w-0 lg:block"}
           >
             <div className='mb-3 grid gap-2 sm:grid-cols-2'>
@@ -97,7 +118,23 @@ export function MatchCentre({
             </div>
             <BallFeed data={data} latest={latest} />
           </div>
-          <div className='min-w-0 space-y-4'>
+          <div
+            id='match-ask'
+            tabIndex={-1}
+            className={
+              panel === "Ask"
+                ? "min-w-0 lg:col-start-1 lg:row-start-2"
+                : "hidden min-w-0 lg:col-start-1 lg:row-start-2 lg:block"
+            }
+          >
+            <Ask
+              key={session?.user.id}
+              id={data.id}
+              token={session?.token}
+              live={live}
+            />
+          </div>
+          <div className='min-w-0 space-y-4 lg:col-start-2 lg:row-span-2 lg:row-start-1'>
             {admin && (
               <AdminControls
                 token={session.token}
@@ -105,7 +142,11 @@ export function MatchCentre({
                 live={live}
               />
             )}
-            <div className={panel === "Predict" ? "" : "hidden lg:block"}>
+            <div
+              id='match-predict'
+              tabIndex={-1}
+              className={panel === "Predict" ? "" : "hidden lg:block"}
+            >
               <Predict
                 key={session?.user.id}
                 session={session}
@@ -119,7 +160,26 @@ export function MatchCentre({
                 refresh={refresh}
               />
             </div>
-            <div className={panel === "Rankings" ? "" : "hidden lg:block"}>
+            <div
+              id='match-chat'
+              tabIndex={-1}
+              className={panel === "Chat" ? "" : "hidden lg:block"}
+            >
+              <Chat
+                key={session?.user.id}
+                id={data.id}
+                messages={data.chat}
+                session={session}
+                login={login}
+                live={live}
+                visible={panel === "Chat"}
+              />
+            </div>
+            <div
+              id='match-rankings'
+              tabIndex={-1}
+              className={panel === "Rankings" ? "" : "hidden lg:block"}
+            >
               <Leaderboard rows={ranks} userId={session?.user.id} />
             </div>
           </div>

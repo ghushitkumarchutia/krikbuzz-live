@@ -53,7 +53,7 @@ export function Scorecard({
   return (
     <section
       aria-label='Live scoreboard'
-      className='sticky top-0 z-10 bg-pine text-white shadow-sm'
+      className='[@media(min-height:34rem)]:sticky top-0 z-10 bg-pine text-white shadow-sm'
     >
       <div className='relative mx-auto max-w-7xl px-4 py-3 sm:px-9 sm:py-5 lg:px-14'>
         <div className='flex flex-wrap items-center justify-between gap-1 text-xs font-semibold tracking-wide sm:text-sm'>
