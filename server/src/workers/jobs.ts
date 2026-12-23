@@ -100,12 +100,33 @@ export async function maintain(pool: Pool) {
     console.warn(JSON.stringify({ alert: "commentary backlog", ...row }));
 }
 
-export async function requeue(pool: Pool, limit: number, code = "transient") {
+export async function requeue(
+  pool: Pool,
+  limit: number,
+  code = "transient",
+  onlyMatch?: string,
+) {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+    throw new RangeError("Invalid retry batch");
   return pool.query(
     `WITH batch AS (SELECT id FROM jobs WHERE state='parked' AND kind='commentary'
-    AND error_code=$2 AND available_at<=now() ORDER BY available_at LIMIT $1 FOR UPDATE SKIP LOCKED)
+    AND error_code=$2 AND available_at<=now() AND ($3::text IS NULL OR match_id=$3) ORDER BY available_at LIMIT $1 FOR UPDATE SKIP LOCKED)
     UPDATE jobs j SET state='pending',attempts=0,available_at=now(),error_code=NULL
     FROM batch WHERE j.id=batch.id`,
-    [limit, code],
+    [limit, code, onlyMatch],
   );
+}
+
+export async function restoreMissing(pool: Pool, match: string) {
+  const result = await pool.query(
+    `INSERT INTO jobs(match_id,kind,source_key)
+    SELECT b.match_id,'commentary',b.seq::text FROM balls b
+    WHERE b.match_id=$1 AND NOT EXISTS (
+      SELECT FROM commentaries c WHERE c.match_id=b.match_id AND c.ball_seq=b.seq)
+    AND NOT EXISTS (
+      SELECT FROM jobs j WHERE j.match_id=b.match_id AND j.kind='commentary' AND j.source_key=b.seq::text)
+    ORDER BY b.seq LIMIT 100 ON CONFLICT DO NOTHING`,
+    [match],
+  );
+  return result.rowCount;
 }

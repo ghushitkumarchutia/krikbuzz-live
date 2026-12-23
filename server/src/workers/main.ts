@@ -27,7 +27,7 @@ try {
       if (Date.now() >= maintenance) {
         maintenance = Date.now() + 15000;
         await maintain(pool);
-        if (key && !blocked && !probing && retryAt <= Date.now())
+        if (key && !blocked && !pending.size && retryAt <= Date.now())
           await requeue(pool, 1);
       }
       if (

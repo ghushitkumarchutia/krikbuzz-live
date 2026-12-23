@@ -106,11 +106,17 @@ try {
     const {
       rows: [work],
     } = await client.query(`SELECT
-      count(*) FILTER(WHERE c.ball_seq IS NULL AND j.source_key IS NULL)::int AS missing,
+      count(*) FILTER(WHERE c.ball_seq IS NULL AND (j.source_key IS NULL OR j.state='done'))::int AS missing,
       count(c.ball_seq)::int AS verified, count(*) FILTER(WHERE j.state='parked')::int AS parked
       FROM balls b LEFT JOIN commentaries c ON b.match_id=c.match_id AND b.seq=c.ball_seq
       LEFT JOIN jobs j ON j.match_id=b.match_id AND j.kind='commentary' AND j.source_key=b.seq::text
       WHERE b.match_id='demo'`);
+    const outstanding = await client.query(
+      `SELECT b.seq,j.state FROM balls b LEFT JOIN commentaries c ON b.match_id=c.match_id AND b.seq=c.ball_seq
+       LEFT JOIN jobs j ON j.match_id=b.match_id AND j.kind='commentary' AND j.source_key=b.seq::text
+       WHERE b.match_id='demo' AND c.ball_seq IS NULL ORDER BY b.seq LIMIT 10`,
+    );
+    console.log({ unresolved: last - work.verified, oldest: outstanding.rows });
     assert.equal(work.missing, 0);
     const { rowCount } = await client.query(`WITH computed AS (
       SELECT match_id,user_id,sum(points) AS total FROM predictions WHERE state='scored' AND match_id='demo'

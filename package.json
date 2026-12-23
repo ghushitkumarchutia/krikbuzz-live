@@ -25,7 +25,8 @@
     "probe": "node scripts/probe.ts",
     "load:live": "node scripts/live-load.ts",
     "verify:ledger": "node --env-file-if-exists=.env scripts/verify-ledger.ts",
-    "reconcile:load": "node --env-file-if-exists=.env scripts/reconcile-load.ts"
+    "reconcile:load": "node --env-file-if-exists=.env scripts/reconcile-load.ts",
+    "reconcile:commentary": "node --env-file-if-exists=.env scripts/reconcile-commentary.ts"
   },
   "dependencies": {
     "argon2": "0.45.3",
