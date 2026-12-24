@@ -1,8 +1,8 @@
+import { saveCard, loadCard } from "../../pwa/offline.ts";
 import { useCallback, useEffect, useState } from "react";
 import type {
   Match,
   Snapshot,
-  Delivery,
   Prediction,
   Ranking,
 } from "../../../../shared/contract.ts";
@@ -14,6 +14,7 @@ import { sequence } from "./matchReducer.ts";
 export function useMatch(token?: string) {
   const [data, setData] = useState<Snapshot>();
   const [status, setStatus] = useState<Status>("Connecting");
+  const [storageError, setStorageError] = useState(false);
   const [issue, setIssue] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [round, setRound] = useState(0);
@@ -28,6 +29,12 @@ export function useMatch(token?: string) {
   const refresh = useCallback(() => setRound((n) => n + 1), []);
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   useEffect(() => {
+    if (!data) return;
+    saveCard(data)
+      .then(() => setStorageError(false))
+      .catch(() => setStorageError(true));
+  }, [data]);
+  useEffect(() => {
     const abort = new AbortController();
     const { signal } = abort;
     let stop: (() => void) | undefined;
@@ -37,13 +44,21 @@ export function useMatch(token?: string) {
     let patch: typeof latest;
     setIssue(false);
     setStatus("Connecting");
-    async function start() {
+    async function online() {
       const { matches } = await request<{ matches: Match[] }>("matches", {
         signal,
       });
       const demo = matches.find((m) => m.id === "demo");
       if (!demo) throw new Error("Demo missing");
-      const initial = await request<Snapshot>("matches/demo/state", { signal });
+      return request<Snapshot>("matches/demo/state", { signal });
+    }
+    async function start() {
+      let cached = false;
+      const initial = await online().catch(async () => {
+        cached = true;
+        return loadCard();
+      });
+      if (!initial) throw new Error("No saved scorecard");
       if (signal.aborted) return;
       setData(initial);
       setRanks(initial.leaderboard);
@@ -64,25 +79,43 @@ export function useMatch(token?: string) {
           }
         });
       });
-      stop = subscribe({ ...stream, status: setStatus });
+      stop = subscribe({
+        ...stream,
+        status: (next) => {
+          setStatus(next);
+          if (cached && next === "Live") {
+            cached = false;
+            refresh();
+            void request<Snapshot>("matches/demo/state", { signal })
+              .then((snapshot) => {
+                if (signal.aborted) return;
+                stream.restoreChat(snapshot);
+                setData(stream.current());
+              })
+              .catch(() => {
+                cached = true;
+              });
+          }
+        },
+      });
       timer = window.setInterval(async () => {
         const view = stream.current();
         if (
           !navigator.onLine ||
           document.hidden ||
-          !view.balls.some(
+          (!view.balls.some(
             (b) =>
               !b.commentary && view.serverTimeMs - b.generatedAtMs >= 30000,
-          )
+          ) &&
+            (!view.previous || view.previous.recap))
         )
           return;
         try {
-          const { balls } = await request<{ balls: Delivery[] }>(
-            "matches/demo/history",
-            { signal },
-          );
+          const snapshot = await request<Snapshot>("matches/demo/state", {
+            signal,
+          });
           if (signal.aborted) return;
-          stream.syncCommentary(balls);
+          stream.syncCommentary(snapshot.balls, snapshot.previous);
           setData(stream.current());
         } catch {
           if (signal.aborted) return;
@@ -95,13 +128,18 @@ export function useMatch(token?: string) {
         setStatus(navigator.onLine ? "Stale" : "Offline");
       }
     });
+    const reconnect = () => {
+      if (!stop) retry();
+    };
+    window.addEventListener("online", reconnect);
     return () => {
+      window.removeEventListener("online", reconnect);
       abort.abort();
       stop?.();
       window.clearInterval(timer);
       if (frame !== undefined) cancelAnimationFrame(frame);
     };
-  }, [attempt, refresh]);
+  }, [attempt, refresh, retry]);
   const id = data?.id;
   useEffect(() => {
     if (!id) return;
@@ -136,6 +174,7 @@ export function useMatch(token?: string) {
     data,
     status,
     issue,
+    storageError,
     retry,
     refresh,
     picks,

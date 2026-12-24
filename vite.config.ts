@@ -8,7 +8,7 @@ const proxy = { "/api": target, "/ws": { target, ws: true } };
 export default defineConfig({
   root: "web",
   plugins: [react(), tailwindcss()],
-  build: { outDir: "../dist/web", emptyOutDir: true },
+  build: { manifest: true, outDir: "../dist/web", emptyOutDir: true },
   server: {
     host: "localhost",
     port: 5173,
