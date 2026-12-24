@@ -42,6 +42,15 @@ const card = object({
   ...base,
   result: optionalText,
   extras: number,
+  summaryFailed: flag,
+  recap: {
+    ...object({
+      innings: number,
+      summary: text,
+      highlights: array(object({ id: text, text })),
+    }),
+    nullable: true,
+  },
   players: array(object({ id: number, name: text, runs: number, out: flag })),
 });
 const delivery = {

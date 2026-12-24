@@ -8,6 +8,7 @@ export async function appendUpdate(
   source: string,
   event:
     | Pick<Extract<Update, { type: "leaderboard" }>, "type" | "payload">
+    | Pick<Extract<Update, { type: "summary" }>, "type" | "payload">
     | Pick<Extract<Update, { type: "commentary" }>, "type" | "payload">,
 ) {
   const { rows } = await client.query(

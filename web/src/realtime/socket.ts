@@ -173,7 +173,11 @@ export function subscribe({ current, receive, status }: Options) {
       if (gen !== generation) return;
       try {
         const event = JSON.parse(e.data);
-        if (!["ball", "leaderboard", "commentary", "chat"].includes(event.type))
+        if (
+          !["ball", "leaderboard", "commentary", "chat", "summary"].includes(
+            event.type,
+          )
+        )
           return reconnect();
         const outcome = receive(event);
         if (outcome === "reconnect") return reconnect();

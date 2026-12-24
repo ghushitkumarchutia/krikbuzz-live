@@ -13,7 +13,7 @@ export class ProviderError extends Error {
   }
 }
 
-async function bounded(response: Response) {
+export async function bounded(response: Response) {
   if (!response.body) throw new ProviderError("invalid_output");
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -48,10 +48,15 @@ export function commentaryRequest(model: string, ball: Facts) {
   };
 }
 
-type Task = "commentary" | "moderation" | "ask";
-const deadlines = { commentary: 5000, moderation: 4000, ask: 6000 };
+type Task = "summary" | "commentary" | "moderation" | "ask";
+const deadlines = {
+  summary: 10000,
+  commentary: 5000,
+  moderation: 4000,
+  ask: 6000,
+};
 
-async function output(key: string, task: Task, request: object) {
+export async function output(key: string, task: Task, request: object) {
   const start = performance.now();
   try {
     const response = await fetch("https://api.openai.com/v1/responses", {
@@ -155,8 +160,8 @@ export function interactive(key: string | null, model: string): Respond {
   };
 }
 
-export function capacity(task: "ask" | "moderation") {
-  const limit = task === "ask" ? 4 : 8;
+export function capacity(task: "ask" | "moderation" | "voice") {
+  const limit = task === "moderation" ? 8 : task === "voice" ? 2 : 4;
   let active = 0;
   let retryAt = 0;
   return async function run<T>(work: () => Promise<T>) {
@@ -184,9 +189,11 @@ export function capacity(task: "ask" | "moderation") {
       throw new HttpError(
         503,
         "AI_UNAVAILABLE",
-        task === "ask"
-          ? "Answers are unavailable. Please retry shortly."
-          : "Moderation is unavailable. Your message was not posted.",
+        task === "voice"
+          ? "Transcription unavailable. Retry or type your question."
+          : task === "ask"
+            ? "Answers are unavailable. Please retry shortly."
+            : "Moderation is unavailable. Your message was not posted.",
         Math.max(1, Math.ceil((retryAt - Date.now()) / 1000)),
       );
     } finally {

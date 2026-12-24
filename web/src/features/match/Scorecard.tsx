@@ -1,3 +1,4 @@
+import { Summary } from "./Summary.tsx";
 import type { Card, Snapshot } from "../../../../shared/contract.ts";
 import type { Ball } from "../../../../shared/events.ts";
 import type { Status } from "../../realtime/socket.ts";
@@ -159,33 +160,37 @@ export function Scorecard({
 
 export function InningsCard({ card }: { card: Card }) {
   return (
-    <details className='rounded-xl border border-ink/10 bg-white px-4'>
-      <summary className='cursor-pointer py-3 text-sm font-bold'>
-        {card.battingTeam} · Innings {card.innings % 2 === 1 ? 1 : 2} ·{" "}
-        {card.score.runs}/{card.score.wickets} ({card.score.overs})
-        <span className='mt-1 block font-normal text-grass'>
-          {context(card)}
-        </span>
-      </summary>
-      <table className='w-full text-left text-sm'>
-        <thead>
-          <tr>
-            <th>Batter</th>
-            <th className='text-right'>Runs</th>
-          </tr>
-        </thead>
-        <tbody>
-          {card.players.map((p) => (
-            <tr className='border-b border-ink/10' key={p.id}>
-              <td className='py-1.5'>
-                {p.name} {p.out && <span className='text-rose-700'>· out</span>}
-              </td>
-              <td className='text-right'>{p.runs}</td>
+    <div>
+      <details className='rounded-xl border border-ink/10 bg-white px-4'>
+        <summary className='cursor-pointer py-3 text-sm font-bold'>
+          {card.battingTeam} · Innings {card.innings % 2 === 1 ? 1 : 2} ·{" "}
+          {card.score.runs}/{card.score.wickets} ({card.score.overs})
+          <span className='mt-1 block font-normal text-grass'>
+            {context(card)}
+          </span>
+        </summary>
+        <table className='w-full text-left text-sm'>
+          <thead>
+            <tr>
+              <th>Batter</th>
+              <th className='text-right'>Runs</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className='py-3 text-sm'>Extras · {card.extras}</p>
-    </details>
+          </thead>
+          <tbody>
+            {card.players.map((p) => (
+              <tr className='border-b border-ink/10' key={p.id}>
+                <td className='py-1.5'>
+                  {p.name}{" "}
+                  {p.out && <span className='text-rose-700'>· out</span>}
+                </td>
+                <td className='text-right'>{p.runs}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className='py-3 text-sm'>Extras · {card.extras}</p>
+      </details>
+      {card.score.status === "closed" && <Summary card={card} />}
+    </div>
   );
 }

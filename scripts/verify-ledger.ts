@@ -131,7 +131,19 @@ try {
       FROM match_updates WHERE match_id='demo'`);
     assert.equal(updates.n, counter(head.last_rev));
     assert.equal(counter(updates.top), updates.n);
+    const {
+      rows: [recaps],
+    } = await client.query(`SELECT count(s.innings)::int AS verified,
+      count(*) FILTER(WHERE s.innings IS NULL AND (j.state IS NULL OR j.state='done'))::int AS missing,
+      count(*) FILTER(WHERE j.state='parked')::int AS parked
+      FROM innings i LEFT JOIN summaries s USING(match_id,innings)
+      LEFT JOIN jobs j ON j.match_id=i.match_id AND j.kind='summary' AND j.source_key=i.innings::text
+      WHERE i.match_id='demo' AND i.status='closed'`);
+    assert.equal(recaps.missing, 0);
+    if (process.argv.includes("--summaries"))
+      assert.equal(recaps.verified, closed);
     console.log({
+      summaries: recaps,
       lastSeq: last,
       lastRev: updates.n,
       closedInnings: closed,

@@ -19,18 +19,19 @@ export async function claim(
   free: number,
   leaseMs: number,
   onlyMatch?: string,
+  kind: "commentary" | "summary" | "push" = "commentary",
 ) {
   if (!Number.isInteger(free) || free < 1 || free > 4)
     throw new RangeError("Invalid worker capacity");
   const { rows } = await pool.query<Job>(
     `WITH available AS (
-    SELECT id FROM jobs WHERE kind='commentary' AND ($3::text IS NULL OR match_id=$3)
+    SELECT id FROM jobs WHERE kind=$4 AND ($3::text IS NULL OR match_id=$3)
       AND ((state='pending' AND available_at<=now()) OR (state='running' AND lease_expires_at<=now()))
       AND attempts<5 ORDER BY available_at,id LIMIT $1 FOR UPDATE SKIP LOCKED)
     UPDATE jobs j SET state='running',attempts=attempts+1,lease_token=gen_random_uuid(),
       lease_expires_at=clock_timestamp()+$2*interval '1 millisecond'
     FROM available a WHERE j.id=a.id RETURNING j.*`,
-    [free, leaseMs, onlyMatch],
+    [free, leaseMs, onlyMatch, kind],
   );
   return rows;
 }
@@ -38,7 +39,9 @@ export async function claim(
 export async function complete(
   pool: Pool,
   job: Job,
-  result: { line: string; model: string },
+  result:
+    | { line: string; model: string }
+    | Awaited<ReturnType<typeof import("../modules/ai/summary.ts").summarize>>,
   notify: Notify,
 ) {
   const id = job.match_id;
@@ -51,6 +54,21 @@ export async function complete(
       [job.id, job.lease_token],
     );
     if (!done.rowCount) return;
+    if ("summary" in result) {
+      const { summary, highlights, model } = result;
+      const innings = ballSeq;
+      const saved = await client.query(
+        `INSERT INTO summaries(match_id,innings,summary,highlights,model,prompt_version)
+        VALUES ($1,$2,$3,$4,$5,'innings-v1') ON CONFLICT DO NOTHING`,
+        [id, innings, summary, JSON.stringify(highlights), model],
+      );
+      if (!saved.rowCount) return;
+      const rev = await appendUpdate(client, id, job.source_key, {
+        type: "summary",
+        payload: { innings, summary, highlights },
+      });
+      return { matchId: id, lastSeq: match.lastSeq, lastRev: rev };
+    }
     const saved = await client.query(
       `INSERT INTO commentaries(match_id,ball_seq,line,model,prompt_version)
       VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
@@ -83,7 +101,10 @@ export async function fail(pool: Pool, job: Job, error: ProviderError) {
 
 export async function maintain(pool: Pool) {
   await pool.query(`UPDATE jobs SET state='parked',error_code='transient',lease_token=NULL,lease_expires_at=NULL
-    WHERE kind='commentary' AND state='running' AND attempts>=5 AND lease_expires_at<=now()`);
+    WHERE kind IN ('commentary','summary') AND state='running' AND attempts>=5 AND lease_expires_at<=now()`);
+  await pool.query(`UPDATE jobs SET state='done',error_code='expired',lease_token=NULL,lease_expires_at=NULL
+    WHERE kind='push' AND ((state='running' AND attempts>=5 AND lease_expires_at<=now()) OR
+    (state='pending' AND available_at<now()-interval '60 seconds'))`);
   await pool.query(`UPDATE jobs SET state='done',error_code='expired'
     WHERE kind='wicket' AND state='pending' AND available_at<now()-interval '60 seconds'`);
   await pool.query(
@@ -94,8 +115,17 @@ export async function maintain(pool: Pool) {
   } = await pool.query(`SELECT count(*)::int AS outstanding,
     count(*) FILTER (WHERE j.state='parked')::int AS parked,
     extract(epoch FROM now()-min(b.generated_at))::int AS age
-    FROM jobs j JOIN balls b ON b.match_id=j.match_id AND b.seq=j.source_key::bigint
+    FROM jobs j JOIN balls b ON b.match_id=j.match_id AND b.seq=CASE WHEN j.kind='commentary' THEN j.source_key::bigint END
     WHERE j.kind='commentary' AND j.state<>'done'`);
+  const {
+    rows: [summary],
+  } =
+    await pool.query(`SELECT count(*)::int AS outstanding,count(*) FILTER(WHERE j.state='parked')::int AS parked,
+  extract(epoch FROM now()-min(b.generated_at))::int AS age FROM jobs j JOIN innings i
+  ON i.match_id=j.match_id AND j.source_key=i.innings::text JOIN balls b ON b.match_id=i.match_id AND b.seq=i.last_seq
+  WHERE j.kind='summary' AND j.state<>'done'`);
+  if (summary.parked || summary.age > 60)
+    console.warn(JSON.stringify({ alert: "summary backlog", ...summary }));
   if (row.parked || row.age > 30)
     console.warn(JSON.stringify({ alert: "commentary backlog", ...row }));
 }
@@ -105,15 +135,16 @@ export async function requeue(
   limit: number,
   code = "transient",
   onlyMatch?: string,
+  kind: "summary" | "commentary" = "commentary",
 ) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 100)
     throw new RangeError("Invalid retry batch");
   return pool.query(
-    `WITH batch AS (SELECT id FROM jobs WHERE state='parked' AND kind='commentary'
+    `WITH batch AS (SELECT id FROM jobs WHERE state='parked' AND kind=$4
     AND error_code=$2 AND available_at<=now() AND ($3::text IS NULL OR match_id=$3) ORDER BY available_at LIMIT $1 FOR UPDATE SKIP LOCKED)
     UPDATE jobs j SET state='pending',attempts=0,available_at=now(),error_code=NULL
     FROM batch WHERE j.id=batch.id`,
-    [limit, code, onlyMatch],
+    [limit, code, onlyMatch, kind],
   );
 }
 
@@ -126,6 +157,19 @@ export async function restoreMissing(pool: Pool, match: string) {
     AND NOT EXISTS (
       SELECT FROM jobs j WHERE j.match_id=b.match_id AND j.kind='commentary' AND j.source_key=b.seq::text)
     ORDER BY b.seq LIMIT 100 ON CONFLICT DO NOTHING`,
+    [match],
+  );
+  return result.rowCount;
+}
+
+export async function restoreSummaries(pool: Pool, match?: string) {
+  const result = await pool.query(
+    `INSERT INTO jobs(match_id,kind,source_key)
+    SELECT i.match_id,'summary',i.innings::text FROM innings i
+    WHERE i.status='closed' AND ($1::text IS NULL OR i.match_id=$1)
+    AND NOT EXISTS(SELECT FROM summaries s WHERE s.match_id=i.match_id AND s.innings=i.innings)
+    AND NOT EXISTS(SELECT FROM jobs j WHERE j.match_id=i.match_id AND j.kind='summary' AND j.source_key=i.innings::text)
+    ORDER BY i.innings LIMIT 100 ON CONFLICT DO NOTHING`,
     [match],
   );
   return result.rowCount;

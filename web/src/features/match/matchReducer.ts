@@ -24,7 +24,18 @@ export function matchReducer(data: Snapshot, event: Ball | Update): Snapshot {
       event.type === "chat" && !data.chat.some((m) => m.id === event.payload.id)
         ? [...data.chat.slice(-49), event.payload]
         : data.chat;
-    return { ...data, lastRev: event.rev, balls, chat };
+    const update = (card: Card) =>
+      event.type === "summary" && card.innings === event.payload.innings
+        ? { ...card, recap: event.payload, summaryFailed: false }
+        : card;
+    return {
+      ...data,
+      current: update(data.current),
+      previous: data.previous && update(data.previous),
+      lastRev: event.rev,
+      balls,
+      chat,
+    };
   }
   if (event.seq !== data.lastSeq + 1) return data;
   const next = event.innings !== data.current.innings;
@@ -105,7 +116,7 @@ export function sequence(
     }
     return future.size ? "gap" : "ok";
   }
-  function syncCommentary(rows: Delivery[]) {
+  function syncCommentary(rows: Delivery[], closed?: Card | null) {
     const items = new Map(rows.map((row) => [row.seq, row]));
     const balls = data.balls.map((ball) => {
       const row = items.get(ball.seq);
@@ -116,7 +127,21 @@ export function sequence(
         commentaryStatus: row.commentaryStatus,
       };
     });
-    data = { ...data, balls };
+    const previous =
+      closed &&
+      data.previous?.innings === closed.innings &&
+      !data.previous.recap
+        ? { ...data.previous, summaryFailed: closed.summaryFailed }
+        : data.previous;
+    data = { ...data, balls, previous };
   }
-  return { receive, syncCommentary, current: () => data };
+  function restoreChat(snapshot: Snapshot) {
+    if (snapshot.id !== data.id) return;
+    const chat = [
+      ...snapshot.chat.filter((m) => m.rev <= data.lastRev),
+      ...data.chat.filter((m) => m.rev > snapshot.lastRev),
+    ].slice(-50);
+    data = { ...data, chat };
+  }
+  return { receive, restoreChat, syncCommentary, current: () => data };
 }

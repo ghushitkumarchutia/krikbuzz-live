@@ -49,7 +49,7 @@ test("migrations serialize and demo seed is repeatable without changing the head
   assert.equal(
     (await api.query("SELECT count(*)::int AS size FROM schema_migrations"))
       .rows[0].size,
-    6,
+    7,
   );
 });
 

@@ -83,8 +83,10 @@ async function card(client: PoolClient, id: string, n: number): Promise<Card> {
   const {
     rows: [r],
   } = await client.query(
-    `SELECT i.*,b.score->>'result' AS result
+    `SELECT i.*,s.summary,s.highlights,j.state AS job,b.score->>'result' AS result
     FROM innings i LEFT JOIN balls b ON b.match_id=i.match_id AND b.seq=i.last_seq
+    LEFT JOIN summaries s ON s.match_id=i.match_id AND s.innings=i.innings
+    LEFT JOIN jobs j ON j.match_id=i.match_id AND j.kind='summary' AND j.source_key=i.innings::text
     WHERE i.match_id=$1 AND i.innings=$2`,
     [id, n],
   );
@@ -97,6 +99,10 @@ async function card(client: PoolClient, id: string, n: number): Promise<Card> {
   );
   return {
     innings: n,
+    recap: r.summary
+      ? { innings: n, summary: r.summary, highlights: r.highlights }
+      : null,
+    summaryFailed: r.job === "parked",
     battingTeam: r.batting_team,
     target: r.target,
     extras: r.extras,

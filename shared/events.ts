@@ -33,7 +33,13 @@ export type ChatMessage = {
   sentAtMs: number;
   rev: number;
 };
+export type Recap = {
+  innings: number;
+  summary: string;
+  highlights: { id: string; text: string }[];
+};
 export type Update = { matchId: string; rev: number; throughSeq: number } & (
+  | { type: "summary"; payload: Recap }
   | { type: "chat"; payload: ChatMessage }
   | { type: "leaderboard"; payload: Target }
   | { type: "commentary"; payload: { ballSeq: number; line: string } }

@@ -48,7 +48,7 @@
     "type": "ball",
     "sequence": "seq",
     "increasingInteger": true,
-    "updates": ["chat", "leaderboard", "commentary"],
+    "updates": ["chat", "leaderboard", "commentary", "summary"],
     "revisionFields": ["type", "matchId", "throughSeq", "rev", "payload"]
   },
   "predictions": {
@@ -90,6 +90,20 @@
     "public": true,
     "refusal": "I can’t answer that from the stored match data.",
     "limit": 20
+  },
+  "voice": {
+    "method": "POST",
+    "path": "/api/matches/:id/voice",
+    "role": "fan",
+    "envelope": "transcript",
+    "maxBytes": 1048576,
+    "limit": 6
+  },
+  "push": {
+    "path": "/api/matches/:id/push-subscriptions",
+    "role": "fan",
+    "envelope": "subscriptionId",
+    "ttl": 60
   },
   "simulate": {
     "method": "POST",

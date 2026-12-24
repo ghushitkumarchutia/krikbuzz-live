@@ -56,6 +56,8 @@ export async function fixture(owner: Pool) {
       for (const table of [
         "chat_messages",
         "chat_reservations",
+        "summaries",
+        "push_subscriptions",
         "commentaries",
         "jobs",
         "match_updates",

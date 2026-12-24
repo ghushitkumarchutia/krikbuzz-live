@@ -23,6 +23,8 @@ export type Card = {
   score: Board;
   result: Result;
   extras: number;
+  recap?: import("./events.ts").Recap | null;
+  summaryFailed?: boolean;
   players: { id: number; name: string; runs: number; out: boolean }[];
 };
 export type Match = {
