@@ -36,6 +36,8 @@ jobs:
           test -s dist/shared/cricket.js
           test -s dist/scripts/migrate.js
           test -s dist/scripts/reconcile-commentary.js
+          test -s dist/web/sw.js
+          test -s dist/web/manifest.webmanifest
           test -s dist/web/index.html
           test -s dist/web/crease.svg
       - name: Initialize isolated services

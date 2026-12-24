@@ -1,3 +1,5 @@
+import { voiceRoutes } from "./modules/voice/routes.ts";
+import { pushRoutes } from "./modules/push/routes.ts";
 import type { Notify } from "../../shared/events.ts";
 import { matchRoutes } from "./modules/match/routes.ts";
 import { predictionRoutes } from "./modules/predictions/routes.ts";
@@ -48,16 +50,18 @@ export async function buildApp(
   app.get("/readyz", async (_, reply) => {
     const result =
       await pool.query(`SELECT EXISTS(SELECT FROM matches WHERE id = 'demo')
-      AND EXISTS(SELECT FROM schema_migrations WHERE version='005_chat.sql') AS ready`);
+      AND EXISTS(SELECT FROM schema_migrations WHERE version='006_push.sql') AS ready`);
     if (!result.rows[0].ready) return reply.status(503).send();
     return { status: "ready" };
   });
   await authRoutes(app, pool);
   matchRoutes(app, pool, settings.interval, notify);
   predictionRoutes(app, pool);
+  pushRoutes(app, pool);
   const { key, model } = interactiveSettings();
   const respond = transport ?? interactive(key, model);
   chatRoutes(app, pool, respond, notify);
   askRoutes(app, pool, respond);
+  await app.register(async (scope) => voiceRoutes(scope, pool, key));
   return app;
 }

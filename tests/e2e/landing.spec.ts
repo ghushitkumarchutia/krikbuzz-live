@@ -48,14 +48,19 @@ test("public landing renders the compiled styles and links alongside the live ma
   ).toBeInViewport();
   await page.getByRole("link", { name: "Krikbuzz Live introduction" }).click();
   await expect(page).toHaveURL(/#intro$/);
-  expect(requests).toEqual(
-    expect.arrayContaining([
-      "/api/health",
-      "/api/matches",
-      "/api/matches/demo/state",
-      "/ws",
-    ]),
-  );
+  await expect(
+    page.getByRole("region", { name: "Live scoreboard" }),
+  ).toContainText("● Live", { timeout: 12000 });
+  await expect
+    .poll(() => requests)
+    .toEqual(
+      expect.arrayContaining([
+        "/api/health",
+        "/api/matches",
+        "/api/matches/demo/state",
+        "/ws",
+      ]),
+    );
 });
 
 test("a failed health check keeps the introduction usable and retries the real API", async ({

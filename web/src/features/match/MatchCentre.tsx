@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { WicketAlerts } from "../push/WicketAlerts.tsx";
+import { useState, useEffect } from "react";
 import type { AuthResponse } from "../../../../shared/contract.ts";
 import { Ask } from "../ask/Ask.tsx";
 import { Chat } from "../chat/Chat.tsx";
@@ -23,6 +24,7 @@ export function MatchCentre({
     data,
     status,
     issue,
+    storageError,
     retry,
     refresh,
     picks,
@@ -31,6 +33,25 @@ export function MatchCentre({
     rankError,
   } = useMatch(fan);
   const [panel, setPanel] = useState("Feed");
+  useEffect(() => {
+    const focus = (event: MessageEvent) => {
+      if (event.data === "show-demo") {
+        setPanel("Feed");
+        window.scrollTo(0, 0);
+      }
+    };
+    navigator.serviceWorker?.addEventListener("message", focus);
+    return () => navigator.serviceWorker?.removeEventListener("message", focus);
+  }, []);
+  const [wide, setWide] = useState(
+    () => window.matchMedia("(min-width: 1024px)").matches,
+  );
+  useEffect(() => {
+    const desktop = window.matchMedia("(min-width: 1024px)");
+    const resize = () => setWide(desktop.matches);
+    desktop.addEventListener("change", resize);
+    return () => desktop.removeEventListener("change", resize);
+  }, []);
   const admin = session?.user.role === "admin";
   const live = status === "Live" && !issue;
   if (!data)
@@ -38,7 +59,7 @@ export function MatchCentre({
       <section className='grid min-h-64 place-items-center bg-pine p-6 text-white'>
         {issue ? (
           <div role='alert'>
-            Match unavailable.{" "}
+            Match unavailable. No saved scorecard.{" "}
             <button
               className='min-h-11 cursor-pointer underline'
               onClick={retry}
@@ -96,7 +117,10 @@ export function MatchCentre({
             </button>
           ))}
         </nav>
-        {rankError && (
+        {storageError && (
+          <p role='status'>No saved scorecard. Device storage unavailable.</p>
+        )}
+        {rankError && live && (
           <p role='alert'>
             Could not refresh picks and rankings.{" "}
             <button className='min-h-11 underline' onClick={refresh}>
@@ -116,6 +140,9 @@ export function MatchCentre({
                 <InningsCard key={data.previous.innings} card={data.previous} />
               )}
             </div>
+            {fan && (
+              <WicketAlerts key={session?.user.id} token={fan} live={live} />
+            )}
             <BallFeed data={data} latest={latest} />
           </div>
           <div
@@ -131,6 +158,7 @@ export function MatchCentre({
               key={session?.user.id}
               id={data.id}
               token={session?.token}
+              voice={!!fan && (panel === "Ask" || wide)}
               live={live}
             />
           </div>
