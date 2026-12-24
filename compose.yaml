@@ -71,7 +71,12 @@ services:
       INTERACTIVE_AI_ENABLED: "${INTERACTIVE_AI_ENABLED:-false}"
       OPENAI_TEXT_MODEL: ${OPENAI_TEXT_MODEL:-gpt-6-luna}
       OPENAI_API_KEY_FILE: /run/secrets/openai_key
-    secrets: [api_url, redis_url, openai_key]
+      OPENAI_STT_MODEL: ${OPENAI_STT_MODEL:-gpt-transcribe}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PUBLIC_KEY_FILE: /run/secrets/vapid_public
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      PUSH_ORIGINS: ${PUSH_ORIGINS:-}
+    secrets: [api_url, redis_url, openai_key, vapid_public]
     networks: [edge, data]
     depends_on:
       migrate: { condition: service_completed_successfully }
@@ -104,7 +109,12 @@ services:
       COMMENTARY_ENABLED: "${COMMENTARY_ENABLED:-false}"
       OPENAI_TEXT_MODEL: ${OPENAI_TEXT_MODEL:-gpt-6-luna}
       OPENAI_API_KEY_FILE: /run/secrets/openai_key
-    secrets: [worker_url, redis_url, openai_key]
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PUBLIC_KEY_FILE: /run/secrets/vapid_public
+      VAPID_PRIVATE_KEY_FILE: /run/secrets/vapid_private
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      PUSH_ORIGINS: ${PUSH_ORIGINS:-}
+    secrets: [worker_url, redis_url, openai_key, vapid_public, vapid_private]
     networks: [edge, data]
     depends_on:
       migrate: { condition: service_completed_successfully }
@@ -129,6 +139,8 @@ volumes:
   postgres_data: {}
   caddy_data: {}
 secrets:
+  vapid_public: { file: "${SECRETS_DIR:-./.local}/vapid-public" }
+  vapid_private: { file: "${VAPID_PRIVATE_KEY_FILE:-./.local/vapid-private}" }
   openai_key: { file: "${OPENAI_API_KEY_FILE:-./.local/openai-key}" }
   worker_password: { file: "${SECRETS_DIR:-./.local}/worker-password" }
   worker_url: { file: "${SECRETS_DIR:-./.local}/worker-docker-url" }

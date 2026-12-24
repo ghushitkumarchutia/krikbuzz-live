@@ -58,6 +58,9 @@ save("redis-url", "redis://krikbuzz:" + redis + "@127.0.0.1:56379");
 save("redis-docker-url", "redis://krikbuzz:" + redis + "@redis:6379", true);
 save("openai-key", "", true);
 save("vapid.json", JSON.stringify(generateVAPIDKeys()));
+const keys = JSON.parse(readFileSync(".local/vapid.json", "utf8"));
+save("vapid-public", keys.publicKey, true);
+save("vapid-private", keys.privateKey, true);
 const accounts = ["fan-one", "fan-two", "admin"].map((name) => ({
   name,
   email: name + "@example.invalid",
