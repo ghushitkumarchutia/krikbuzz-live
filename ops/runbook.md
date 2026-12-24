@@ -1,6 +1,6 @@
-# Day 3 deployment and restore runbook
+# Day 4 deployment and restore runbook
 
-Run commands from the repository root. The local stack has two API and WebSocket instances, a continuous `demo` simulator and a separate commentary worker. PostgreSQL owns the scores, picks, jobs and replay history. Redis carries wakeups. Keep `INTERACTIVE_AI_ENABLED=false` and `COMMENTARY_ENABLED=false` for local checks without funded provider access. Public deployment and off-host backups require separate authorization.
+Run commands from the repository root. The local stack has two API and WebSocket instances, a continuous `demo` simulator and a separate worker for commentary, summaries and wicket alerts. PostgreSQL owns the scores, picks, jobs and replay history. Redis carries wakeups. Keep `INTERACTIVE_AI_ENABLED=false` and `COMMENTARY_ENABLED=false` for local checks without funded provider access. Public deployment and off-host backups require separate authorization.
 
 ## Start or recover locally
 
@@ -52,7 +52,7 @@ curl -sS --cacert .local/caddy-root.crt -o /dev/null -w '%{http_code}\n' https:/
 ```
 
 - `/` should load. Each health request should return HTTP 200 and exactly `{"status":"ok"}`. Look for both `api-a-` and `api-b-` prefixes in `X-Request-Id` across requests.
-- Public `/readyz` must return 404. [Caddy](Caddyfile) probes it privately on each replica. [API readiness](../server/src/app.ts) checks for `demo` and the applied `005_chat.sql` migration. The public health route and **Connected** indicator only confirm API reachability.
+- Public `/readyz` must return 404. [Caddy](Caddyfile) probes it privately on each replica. [API readiness](../server/src/app.ts) checks for `demo` and the applied `006_push.sql` migration. The public health route and **Connected** indicator only confirm API reachability.
 - Use the [local browser checks](../README.md#local-https-and-verification) to verify the styled landing page, status retry, account forms, fan signup, admin login and sign-out. The tests create synthetic accounts. Run them only on local test data.
 
 Inspect the database without printing credentials or personal details.
@@ -68,7 +68,7 @@ SELECT role, count(*) FROM users WHERE NOT disabled GROUP BY role;
 SQL
 ```
 
-Expect six migrations, 11 players each for RIV and HIL, one active innings, one open target and at least two fans and one administrator. Before the first scheduler starts, `demo` is at 0/0 in innings 1. After startup both replicas contend for the next delivery even without viewers. Every 2.4 seconds a new attempt becomes due. Do not reset the match to reproduce the initial state.
+Expect seven migrations, 11 players each for RIV and HIL, one active innings, one open target and at least two fans and one administrator. Before the first scheduler starts, `demo` is at 0/0 in innings 1. After startup both replicas contend for the next delivery even without viewers. Every 2.4 seconds a new attempt becomes due. Do not reset the match to reproduce the initial state.
 
 Run `npm run verify:ledger` to replay persisted outcomes, compare scores and aggregate points, and count missing commentary work. Confirm all application roles use different credentials. Run `docker compose exec -T api-a node -e "fetch('http://127.0.0.1:3000/internal/metrics').then(r=>r.json()).then(console.log)"` for each API, substituting `api-b` on the second call. With viewers on both instances, expect rising Redis notices, successful sends and few poll repairs. `/internal/metrics` must return 404 publicly.
 
@@ -101,6 +101,22 @@ Check `docker compose ps -a` and `docker compose logs --tail 50 migrate api-a ap
 - Inspect `npm run verify:ledger` for unresolved counts and the oldest ten sequence IDs. `npm run reconcile:commentary -- missing` restores up to 100 absent jobs using the API role. `npm run reconcile:commentary -- transient` returns up to 25 eligible parked jobs to the queue using the worker role. Use the corresponding compiled script in each container. A record marked done without a result needs investigation before any repair.
 - After fixing credentials or validating a prompt correction, use `REVIEWED_COMMENTARY=yes npm run reconcile:commentary -- configuration` or the same command with `invalid_output`. Confirm provider funding before reactivating paid dispatch. Check the resulting lines and revisions with `npm run verify:ledger -- --commentary` after drain. The disabled profile accumulates outstanding work by design.
 
+### Summaries and offline recovery
+
+Run `npm run verify:ledger` against the local database to compare deliveries, jobs, results and revisions. A zero missing count includes pending jobs. Require `npm run verify:ledger -- --summaries --commentary` to pass on a consistent snapshot of the completed evaluation interval before claiming full coverage. A continuous feed can have just-queued results. Check the oldest pending item and repeat against a fixed cutoff.
+
+The worker restores absent summary jobs for closed demo innings in batches of 100. Run `npm run reconcile:commentary -- missing --summary` to trigger a pass manually. Inspect any summary over 60 seconds old and any parked job. Check quota, key, model, format and validated facts before retrying. After correcting the cause and waiting for the cooldown, run `REVIEWED_COMMENTARY=yes npm run reconcile:commentary -- invalid_output --summary` or use `configuration`. Recreate the worker after a configuration failure. Verify exactly one row and one update for that innings.
+
+For an offline failure check the HTTPS chain, root worker registration, active version, cached root HTML, hashed CSS and JS, manifest and icons. Vite development does not install the worker. Close all installed windows after an upgrade to let the waiting version activate. Check IndexedDB `krikbuzz-public/cards/demo` for the public score, sequence and timestamp. Storage eviction requires one online visit. Never clear data as a first recovery step. Confirm the first reconnect requests the saved `since` and `updatesSince` cursors.
+
+### Wickets and voice
+
+Leave `VAPID_SUBJECT` blank during isolated testing. For a live origin set a monitored `mailto:` contact and explicit comma-separated `PUSH_ORIGINS` from [.env.example](../.env.example) only for tested services. Provide the stable public key via its mounted file or matching `VAPID_PUBLIC_KEY`. Check `GET /api/push-config` returns that public key. Restrict worker egress to validated public destinations. Do not log subscription bodies, URLs or keys. Treat backups as containing secrets. Do not rotate signing keys during a rollout. A lost pair requires re-subscription.
+
+Use a normal browser profile or an installed iOS Home Screen app. Sign in as a fan, enable **Notify me of wickets**, background the app and compare the displayed sequence and score against the ball ledger. Tap to return to the match, then turn alerts off and observe the next wicket. Browser site settings reset a denied permission. Inspect safe worker status codes. A 2xx records service acceptance only. 404 and 410 disable a device. Status zero means expired or revoked. Check clock skew and DNS before retrying transient failures. Never resend a stale wicket.
+
+Voice requires HTTPS, a fan session, a recording-capable browser and `OPENAI_STT_MODEL=gpt-transcribe`. Permit microphone access only after tapping **Record question**. Test Stop, Cancel, tab hiding, denial and silence. Compare a spoken supported question with the editable text before submitting, then verify the answer against the captured match. For 413 shorten the recording, for 415 check the container, for 422 retry speech, for 429 respect Retry-After, and for 503 verify the key and provider status. Keep typed Ask available. Never attach recordings or private transcripts to tickets.
+
 ## Rehearse a local database restore
 
 Use only the local PostgreSQL 18 service with synthetic data and room for the dump and restored copy. Run the whole block together. It uses a private temporary directory in the container. It reads `krikbuzz` and restores into a newly created database with public access revoked. [Roles belong to the cluster](https://www.postgresql.org/docs/18/database-roles.html), so this local rehearsal reuses the existing roles.
@@ -126,6 +142,12 @@ SELECT match_id, count(*), max(rev) FROM match_updates GROUP BY match_id ORDER B
 SELECT match_id, count(*), sum(points) FROM predictions GROUP BY match_id ORDER BY match_id;
 TABLE standings ORDER BY match_id, user_id;
 SELECT match_id, kind, source_key, state FROM jobs ORDER BY match_id, kind, source_key;
+SELECT match_id, count(*), max(ball_seq) FROM commentaries GROUP BY match_id ORDER BY match_id;
+SELECT match_id, count(*), max(innings) FROM summaries GROUP BY match_id ORDER BY match_id;
+SELECT match_id, count(*), max(rev) FROM chat_messages GROUP BY match_id ORDER BY match_id;
+SELECT match_id, enabled, count(*) FROM push_subscriptions GROUP BY match_id,enabled ORDER BY match_id,enabled;
+SELECT match_id, sum(hashtextextended(to_jsonb(b)::text,0)) FROM balls b GROUP BY match_id ORDER BY match_id;
+SELECT match_id, sum(hashtextextended(to_jsonb(u)::text,0)) FROM match_updates u GROUP BY match_id ORDER BY match_id;
 SQL
 
 psql -XqAt -v ON_ERROR_STOP=1 -d krikbuzz > expected <<'SQL'
@@ -163,12 +185,12 @@ Confirm approval, budget, BLR1 capacity, hostname and alert mailbox. The planned
 
 Apply a [cloud firewall](https://docs.digitalocean.com/products/networking/firewalls/) to the host. [Docker can bypass host ufw rules](https://docs.docker.com/engine/network/packet-filtering-firewalls/). Check both IP families and retest SSH before closing the original connection.
 
-| Traffic                | Policy                                                                                                                |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Inbound TCP 22         | Verified operator IP ranges only                                                                                      |
-| Inbound TCP 80 and 443 | Public IPv4 and configured IPv6 to Caddy                                                                              |
-| Other inbound          | Deny, including 3000, 5432, 6379, 55432 and 56379                                                                     |
-| Outbound               | DNS, time synchronization, approved updates, registry, ACME, backups and authorized provider requests from the worker |
+| Traffic                | Policy                                                                                                                                                        |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Inbound TCP 22         | Verified operator IP ranges only                                                                                                                              |
+| Inbound TCP 80 and 443 | Public IPv4 and configured IPv6 to Caddy                                                                                                                      |
+| Other inbound          | Deny, including 3000, 5432, 6379, 55432 and 56379                                                                                                             |
+| Outbound               | DNS, time synchronization, approved updates, registry, ACME, backups and authorized provider requests from API and worker, approved push services from worker |
 
 Point the A record to the host. Publish AAAA only after testing IPv6 routing. Preserve `caddy_data` for certificates and `postgres_data` mounted at `/var/lib/postgresql` for PostgreSQL 18.
 
@@ -176,13 +198,14 @@ Point the A record to the host. Publish AAAA only after testing IPv6 routing. Pr
 
 Use a private host file such as `/etc/krikbuzz/prod.env`. Set `SITE_HOST` to the hostname alone, `RELEASE_SHA` to the actual revision, `WEB_ROOT` to the absolute path of the matching built web directory and `SECRETS_DIR` to a protected absolute path outside the checkout. Clear conflicting [shell variables](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/) first. Never run `setup:local` on the host or copy development credentials.
 
-Prepare ten files under `SECRETS_DIR` and provide a separate private file at `OPENAI_API_KEY_FILE` for authorized commentary. Enable `INTERACTIVE_AI_ENABLED=true` for Chat and Ask and `COMMENTARY_ENABLED=true` for background commentary only on the authorized host with model access and budget confirmed. Restrict directory access to the operator and verify each mounted file is readable by its intended container user. Use independent, randomly generated passwords.
+Prepare the twelve files below under `SECRETS_DIR` and provide a separate private file at `OPENAI_API_KEY_FILE` for authorized text and audio requests. Enable `INTERACTIVE_AI_ENABLED=true` for Chat, Ask and voice and `COMMENTARY_ENABLED=true` for commentary and summaries only on the authorized host with model access and budget confirmed. Restrict directory access to the operator and verify each mounted file is readable by its intended container user. Use independent, randomly generated passwords.
 
 | Files                                             | Purpose                                                                                                                                                                                      |
 | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pg-root`, `owner-password`, `api-password`       | PostgreSQL bootstrap for `postgres`, `krikbuzz_owner` and `krikbuzz_api` respectively                                                                                                        |
 | `owner-docker-url`, `api-docker-url`              | Matching role URLs at `postgres:5432/krikbuzz`. Only the migration and provisioning jobs receive the owner URL.                                                                              |
 | `worker-password`, `worker-docker-url`            | Restricted `krikbuzz_worker` role and connection at `postgres:5432/krikbuzz`. Run [worker and backup bootstrap](init-worker.sql) once on an existing cluster before migration.               |
+| `vapid-public`, `vapid-private`                   | Stable URL-safe key pair from `generateVAPIDKeys()` in web-push 4. Set `VAPID_PRIVATE_KEY_FILE` to the private file’s absolute path. Grant only the worker access to that mount.             |
 | `redis.acl`, `redis-password`, `redis-docker-url` | Disable the default user. Match the `krikbuzz` user's password and URL at `redis:6379`. Limit the ACL to the commands and `krikbuzz:*` channels in [local setup](../scripts/setup-local.ts). |
 
 Keep one Compose project name across releases so the persistent volumes stay attached. Use the existing name when recovering a host. For a fresh deployment, the following example checks the merged configuration.
@@ -214,6 +237,12 @@ Inspect `krikbuzz_prod config` privately. Require only Caddy TCP 80/443 publishe
 
 5. Verify the database state. Start both replicas and the worker without rerunning the migration dependency, wait for readiness and then start Caddy. From a different network, check certificate trust without bypasses, network exposure, `/`, health, both request ID prefixes, private readiness isolation, fan and admin access and sign-out. Confirm the running revision in the API logs.
 6. If the release fails, return to the previous compatible image and web assets. Keep the database history intact. Verify readiness, both match counters and the affected checks before reopening traffic.
+
+### Overnight observation
+
+Use an independent synchronized machine on the authorized network. Set `TARGET_ORIGIN` to the exact HTTPS origin and run `npm run probe` once per minute through the operator’s scheduler. Require a nonzero exit or a missing check for two intervals to raise an alert through the approved on-call channel. Record UTC, release ID, generation age, maximum gap and check duration. Validate an alert using an isolated failed check and verify recovery before relying on the schedule. Leave TLS verification enabled. Never install the local CA on the public observer.
+
+On the host, supply `DISK_PATH` and `BACKUP_STAMP` for the same probe, pointing at the data volume and the last successful backup marker. Investigate disk use over 75%, a backup older than 90 minutes, stalled heads, repeated 5xx responses, provider errors and overdue jobs. Check both private `/internal/metrics` responses for the expected release and both hub identities. A successful HTTP health check alone does not prove live delivery. Repeat the independent 50-client test on the exact candidate after material deployment changes. Preserve the maximum receipt latency, SQL comparison, probe region and any gaps. Review provider budget and daily forecast with the operator.
 
 ## Encrypted backups and recovery
 
