@@ -11,9 +11,10 @@ export class RequestError extends Error {
 export async function request<T>(
   path: string,
   init: RequestInit = {},
+  timeout = 8000,
 ): Promise<T> {
   let response: Response;
-  const deadline = AbortSignal.timeout(8000);
+  const deadline = AbortSignal.timeout(timeout);
   try {
     response = await fetch("/api/" + path, {
       ...init,

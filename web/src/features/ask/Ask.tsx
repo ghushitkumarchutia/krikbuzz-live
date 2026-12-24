@@ -1,13 +1,16 @@
+import { Voice } from "./Voice.tsx";
 import { useState } from "react";
 import { request, RequestError } from "../../services/api.ts";
 
 export function Ask({
   id,
   token,
+  voice,
   live,
 }: {
   id: string;
   token?: string;
+  voice?: boolean;
   live: boolean;
 }) {
   const [question, setQuestion] = useState("");
@@ -75,6 +78,18 @@ export function Ask({
           </button>
         ))}
       </div>
+      {token && voice && (
+        <Voice
+          id={id}
+          token={token}
+          disabled={!live || busy}
+          draft={question}
+          edit={edit}
+        />
+      )}
+      {!token && (
+        <p className='mt-2 text-sm'>Sign in as a fan to record a question.</p>
+      )}
       <form
         onSubmit={(event) => {
           event.preventDefault();
