@@ -1,4 +1,4 @@
-# Day 4 contract notes
+# HTTP and WebSocket contract notes
 
 The [HTTP table](../README.md#local-https-and-verification), [fixture](../tests/fixtures/contract.json), [shared types](../shared/contract.ts) and [event union](../shared/events.ts) define the client surface. Run `npm run test:contract` against the local services. Keep `demo`, `since`, `seq`, `0–5`, `6–10`, `11+` and existing envelopes unchanged.
 

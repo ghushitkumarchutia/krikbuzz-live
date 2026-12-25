@@ -1,6 +1,6 @@
 # Krikbuzz Live architecture
 
-This document describes the Day 4 working tree. The [verification log](docs/verification.md) separates local results from public release gates. The [runbook](ops/runbook.md) covers setup, incidents, backup and rollback.
+This document describes the local release candidate. The [verification log](docs/verification.md) separates local results from public release gates. The [runbook](ops/runbook.md) covers setup, incidents, backup and rollback.
 
 ## Runtime boundaries
 
@@ -81,5 +81,11 @@ A worker can run four commentary jobs, one summary and four device sends concurr
 [Voice](web/src/features/ask/recorder.ts) records only after an explicit action. The route checks authentication, rate, size, MIME and container before in-memory multipart transcription. A transcript is untrusted editable text. Only explicit submission invokes Ask. [Offline storage](web/src/pwa/offline.ts) atomically saves public cards, roster, recent deliveries and cursors. On a cold offline start chat and rankings start empty. Reconnect first catches up the ordered stream and then restores recent chat and rankings. No background write queue is used.
 
 ## Deployment and limits
+
+The [production override](ops/compose.prod.yaml) selects the same preloaded revision tag for migration, both hubs and the worker. Verify the image ID independently because a tag can be reassigned. Only Caddy publishes ports. The data network is internal. Both API processes share the match lock and each can advance play while the other drains. Upgrade compatible services one at a time. The web mount contains a relative `current` link and an additive directory of hashed assets so a browser holding an older page can finish loading. Roll back the application and web bundle together, preserving the ledger.
+
+The [ledger verifier](scripts/verify-ledger.ts) reads a repeatable snapshot, replays the reducer and separately sums stored deliveries by innings and over. SQL recomputes each award, void status and standing. The independent scoring fixtures cover reducer errors that replaying the same implementation could miss. The [encrypted backup](ops/backup.sh) captures the manifest and dump under one exported snapshot. A restore must match that manifest. An observed head ahead of a restored backup blocks automatic resumption.
+
+In a local 50-socket sample, each hub held 25 clients. API container memory at that instant was about 140 MiB each, including the application, buffers and cache. This sample cannot isolate memory per connection. Sequences 5,856–5,915 averaged 401 bytes of plain JSON. At 100,000 recipients that is approximately 40 MB per delivery or 321 Mbit/s to send in one second, before TLS, WebSocket overhead, retransmissions, chat or replays. A synchronized reconnect also multiplies historical reads. These are capacity estimates only.
 
 One host keeps local and live processes comparable. A second API protects against a process restart. Host, database and storage failure still interrupt the demo. A hot match serializes its writers. At 100,000 viewers, sockets, memory, repeated replay reads and outbound traffic need measurement first. Track event-loop delay, backpressure, database wait, commit-to-receipt latency and the slowest reader. Capacity work would partition rooms across hubs, share encoded frames, bound reconnect admission and separate storage and network capacity. Preserve a single ordered writer and durable replay source. The local 50-client check cannot demonstrate that scale.

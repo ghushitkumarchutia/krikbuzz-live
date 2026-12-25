@@ -1,14 +1,20 @@
 # Krikbuzz Live
 
-Krikbuzz Live is a mobile-first cricket match centre for India AI Open. This checkout covers **Day 4, local release candidate**. Opening `/` starts a public `demo` feed. Sign in as a fan to predict or as the private administrator to advance one delivery. Read the public chat, join as a fan or ask a question against the match ledger. Posting and supported AI answers require a configured provider. The introduction and account panel remain available while play continues.
+Krikbuzz Live is a mobile-first cricket match centre for India AI Open. Opening `/` starts a public `demo` feed. Sign in as a fan to predict or as the private administrator to advance one delivery. Read the public chat, join as a fan or ask a question against the match ledger. Posting and supported AI answers require a configured provider. The introduction and account panel remain available while play continues.
+
+**Release status** · [Public repository](https://github.com/ghushitkumarchutia/krikbuzz-live) · [Acceptance report and submission checklist](docs/submission.md) · [Measured results](docs/verification.md)
+
+**Live URL** · No public application URL has been verified. The localhost links below are for development. Provider-backed features are disabled by default. Do not submit a local URL or use a shared fan account for personal data.
 
 ## Local setup
 
 Use [Node 24.24.0](https://nodejs.org/en/blog/release/v24.24.0), bundled npm 11.21.3, Git, Docker with the Compose plugin, curl and [Playwright browser dependencies](https://playwright.dev/docs/intro). The local checks used macOS arm64, Docker Desktop Engine 29.8.2 and Compose 5.6.0. The approved live host baseline and firewall policy are in [the runbook](ops/runbook.md). This is a single npm package.
 
-From the project root, with Docker running, use these commands in order.
+Start Docker. With nvm installed, clone the repository and run these commands in order. Skip the first two commands in an existing checkout.
 
 ```sh
+git clone https://github.com/ghushitkumarchutia/krikbuzz-live.git
+cd krikbuzz-live
 nvm install
 nvm use
 node --version
@@ -20,12 +26,24 @@ npm run db:worker
 npm run db:migrate
 npm run db:seed
 npm run users:provision
+npm run users:provision -- --public-fans
 npm run dev
 ```
 
 Open [the development app](http://localhost:5173). Vite proxies HTTP to Fastify on port 3000. Use the exact localhost origin. This starts Vite, one API with its scheduler and a separate worker. Prefer one startup mode at a time. The API schedules even with zero WebSocket clients. Stop it with Ctrl+C. PostgreSQL and Redis bind to loopback on 55432 and 56379.
 
-`npm run setup:local` copies [.env.example](.env.example) only if `.env` is absent. It creates environment-specific credentials, VAPID keys and test logins under the private, ignored `.local` directory. Existing files are preserved. For an existing Day 1 checkout, rerun setup, storage startup, worker bootstrap, migration, seed and provisioning in that order. Bootstrap creates a separate worker role and a read-only backup role. The ordered migration list in `scripts/migrate.ts` includes `005_live.sql` for delivery auditing followed by `005_chat.sql` for chat admission and publication. Versions use the full filename, preserving the existing SQL checksums and the plan’s future filenames. Do not upload this directory, copy it to production, or publish the generated passwords. The application and migration owner use separate PostgreSQL roles. Only the one-shot provisioning script can create the private administrator through the setup process.
+`npm run setup:local` copies [.env.example](.env.example) only if `.env` is absent. It creates environment-specific credentials, VAPID keys and test logins under the private, ignored `.local` directory. Existing files are preserved. For an existing checkout, rerun setup, storage startup, worker bootstrap, migration, seed and provisioning in that order. Bootstrap creates a separate worker role and a read-only backup role. The ordered migration list in `scripts/migrate.ts` includes `005_live.sql` for delivery auditing followed by `005_chat.sql` for chat admission and publication, then `006_push.sql` for wicket subscriptions. All seven checksums use full filenames. Do not upload this directory, copy it to production, or publish the generated passwords. The application and migration owner use separate PostgreSQL roles. Only the one-shot provisioning script can create the private administrator through the setup process.
+
+### Test logins
+
+The explicit `--public-fans` step creates these disposable **fan-only** identities on the synthetic demo. The passwords below are public by design. Anyone can use these accounts and see their predictions. Never reuse these passwords or enable a personal push subscription on a shared login. Create a fresh fan for independent picks and device checks. Both logins were checked locally. Repeat on the public deployment.
+
+| Display name | Email                         | Public demo password      |
+| ------------ | ----------------------------- | ------------------------- |
+| River Stand  | `river-stand@example.invalid` | `Public demo River Stand` |
+| Hill Stand   | `hill-stand@example.invalid`  | `Public demo Hill Stand`  |
+
+The default command separately provisions these private local accounts. Keep all generated values outside Git.
 
 | Local account | Sign-in                   | Password                                     |
 | ------------- | ------------------------- | -------------------------------------------- |
@@ -74,7 +92,7 @@ npm audit --audit-level=high
 
 The [local HTTPS app](https://localhost:8443) uses Caddy's local CA. A browser without that CA in its trust store will report an untrusted issuer. Use Vite for interactive development. The curl command verifies this server against its own public CA certificate. Playwright permits the local certificate only in its disposable test contexts. Caddy routes to two independent API processes, and the health checks in the browser suite verify both instance IDs.
 
-The [CI workflow](.github/workflows/ci.yml) builds and validates the project on Ubuntu. Its hosted run requires a push. The reference contract is in [tests/fixtures/contract.json](tests/fixtures/contract.json). The browser connects directly through Caddy. Use the exact URL and query names below for contract clients.
+The [CI workflow](.github/workflows/ci.yml) targets Ubuntu. Check the final revision in Actions before deployment. [Hosted status](docs/submission.md) is tracked separately. The reference contract is in [tests/fixtures/contract.json](tests/fixtures/contract.json). The browser connects directly through Caddy. Use the exact URL and query names below for contract clients.
 
 | Method and path                                              | Body or authorization                                        | Successful result                                                                                                                 |
 | ------------------------------------------------------------ | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
@@ -129,7 +147,7 @@ flowchart LR
 
 **Provider isolation.** A replica allows eight classifications and four questions concurrently. Deadlines are four and six seconds respectively. Ask permits 20 attempts per principal or anonymous IP per minute. Chat messages and questions accept 1–500 nonblank Unicode characters. With AI enabled, message text, questions and relevant cricket inputs go to OpenAI. No session token, email or database credential is sent. Response storage is disabled. Check the [provider data policy](https://developers.openai.com/api/docs/guides/your-data) for retention details. Request logs exclude user text. Only the API and worker receive a server-side key.
 
-## Day 4 features
+## Innings summaries and device features
 
 Use the built HTTPS site for installation and notifications. See [architecture](ARCHITECTURE.md), [contracts](docs/contract.md), [walkthrough notes](docs/walkthrough.md) and the [operations guide](ops/runbook.md). No public deployment or external provider usage is claimed here.
 
@@ -171,7 +189,7 @@ Redis carries committed sequence and revision heads. Each hub also polls active 
 
 The [local verification record](docs/verification.md) lists test counts, cadence, reconnection and load results, including unsuccessful timing checks.
 
-Run `TARGET_ORIGIN=https://localhost:8443 NODE_EXTRA_CA_CERTS="$PWD/.local/caddy-root.crt" npm run probe` then use the same variables for `npm run load:live`. The default run opens 50 plain WSS clients for at least ten minutes and 240 new balls. Record the environment via `LOAD_REGION` and `RELEASE_SHA`. Use a separate synchronized client for public testing. Run `npm run reconcile:load -- .local/live-<timestamp>` on the matching database, or supply a second path containing a headerless ordered SQL export of `seq,generatedAtMs`. Preserve inconclusive runs. Run `npm run verify:ledger -- --cadence` on a continuous acceptance interval and `--commentary` after an authorized drain.
+Run `TARGET_ORIGIN=https://localhost:8443 NODE_EXTRA_CA_CERTS="$PWD/.local/caddy-root.crt" npm run probe` then use the same variables for `npm run load:live`. The default run opens 50 plain WSS clients for at least ten minutes and 240 new balls. Record the environment via `LOAD_REGION` and `RELEASE_SHA`. Use a separate synchronized client for public testing. Run `npm run reconcile:load -- .local/live-<timestamp>` on the matching database, or supply a second path containing a headerless ordered SQL export of `seq,generatedAtMs`. Preserve inconclusive runs. With the same origin and Playwright installed, run `node tests/render.ts` during the load to measure two additional browser contexts. Run `npm run verify:ledger -- --cadence` on an uninterrupted test database. It checks all available history, including downtime. Use `--commentary --summaries` after an authorized drain.
 
 For the mixed outage check on a disposable localhost project, supply `RUN_WRITE_LOAD=yes LOAD_TRAFFIC=outage` as well as the origin and CA. This creates a synthetic fan, submits picks and checks for 503 on chat and supported questions. The authorized `LOAD_TRAFFIC=mixed` profile expects successful model-backed traffic and creates public test messages. Use a dedicated test deployment. Keep the latency and SQL checks unchanged for both.
 
@@ -181,7 +199,7 @@ The public deployment, independent mixed run, paid model quality and backlog dra
 
 ### Evaluation ledger
 
-Day 1 established mobile access, role checks, PostgreSQL constraints and independent scoring fixtures across 10,000 attempts. Days 2 and 3 extend that baseline. These entries record coverage and do not claim competition points.
+The [acceptance report](docs/submission.md) maps mandatory M1–M7, G1–G2 and all three bonuses to checks. The point values are the published weights. No points are claimed.
 
 | Area and points                  | Implemented locally                                                              | Remaining gate                              |
 | -------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------- |
@@ -191,19 +209,20 @@ Day 1 established mobile access, role checks, PostgreSQL constraints and indepen
 | Predictions and leaderboard · 15 | First-attempt locking, unique picks, atomic points and live rankings             | Public concurrent verification              |
 | Fan chat · 10                    | Per-match reservations, cross-hub limits, conditional publication and replay     | Live provider moderation accuracy           |
 | AI features · 18                 | Commentary leases, grounded Ask, adversarial fixtures and recovery               | Real provider checks and drained backlog    |
-| Engineering · 15                 | Type and build gates, browser tests, SQL checks, TLS, local backup and restore   | Hosted CI, public deployment and history    |
+| Engineering and M7 UX · 15       | Type and build gates, browser tests, SQL checks, TLS, local backup and restore   | Hosted CI, public deployment and history    |
 | G1 and G2                        | Two Redis-connected hubs, grounded innings recaps, recovery and ordered updates  | Public G1 run and real model I4 evidence    |
 | Bonus · +30                      | Wicket push, offline scorecard and voice Ask implemented                         | Live B1, B2 and B3 on supported devices     |
 
 ## AI usage log
 
-| Date        | Assistance                                                                                                                                      | Verification and decision                                                                                                                                                                                                                                             |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 21 Dec 2026 | Codex assisted with specification review, technical research, architecture and scheduling.                                                      | Compared endpoint literals and evaluation allocations to the assigned brief. Kept the [earlier organizer cutoff](https://acciojob.com/aiopen/rules) for planning.                                                                                                     |
-| 21 Dec 2026 | Codex assisted with Day 1 scaffolding, implementation, browser checks, SQL checks and troubleshooting.                                          | Checked exact npm versions, native builds and role isolation. Replaced a failed shell bootstrap with SQL, corrected a deprecated logger option and tested clean initialization. No deployed model result or commit is claimed.                                        |
-| 21 Dec 2026 | Codex helped reorganize the existing sources, integrate Tailwind and build the public landing page.                                             | Confirmed the new compiled paths, repeated setup on a fresh database and corrected header wrapping at 320 pixels. Checked navigation, keyboard focus and recovery after a failed health request in Playwright.                                                        |
-| 22 Dec 2026 | Codex assisted with delivery transactions, socket replay, prediction settlement, the worker, UI and validation.                                 | Verified the committed ledger, two independent hubs, SQL reconciliation, role boundaries and a disposable restore. Distinguished offline guard tests from paid generation.                                                                                            |
-| 23 Dec 2026 | Codex assisted with the chat concurrency design, scoped queries, worker recovery, browser integration and tests.                                | Checked SQL races and fixture oracles. Isolated cooldown state between tests. Provider, device and deployment evidence is tracked separately.                                                                                                                         |
-| 23 Dec 2026 | Codex (GPT-6) assisted with Day 4. It connected the existing jobs, implemented the offline shell, alerts and voice and wrote regression checks. | Verified SQL roles and changed an upsert that needed protected key reads. Used a local certificate pin for the worker tests. No production credentials, live AI calls or commits were used. See [verification](docs/verification.md) for the remaining device checks. |
+| Date        | Assistance                                                                                                                                               | Verification and decision                                                                                                                                                                                                                                                                       |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 21 Dec 2026 | Codex assisted with specification review, technical research, architecture and scheduling.                                                               | Compared endpoint literals and evaluation allocations to the assigned brief. Kept the [earlier organizer cutoff](https://acciojob.com/aiopen/rules) for planning.                                                                                                                               |
+| 21 Dec 2026 | Codex assisted with Day 1 scaffolding, implementation, browser checks, SQL checks and troubleshooting.                                                   | Checked exact npm versions, native builds and role isolation. Replaced a failed shell bootstrap with SQL, corrected a deprecated logger option and tested clean initialization. No deployed model result or commit is claimed.                                                                  |
+| 21 Dec 2026 | Codex helped reorganize the existing sources, integrate Tailwind and build the public landing page.                                                      | Confirmed the new compiled paths, repeated setup on a fresh database and corrected header wrapping at 320 pixels. Checked navigation, keyboard focus and recovery after a failed health request in Playwright.                                                                                  |
+| 22 Dec 2026 | Codex assisted with delivery transactions, socket replay, prediction settlement, the worker, UI and validation.                                          | Verified the committed ledger, two independent hubs, SQL reconciliation, role boundaries and a disposable restore. Distinguished offline guard tests from paid generation.                                                                                                                      |
+| 23 Dec 2026 | Codex assisted with the chat concurrency design, scoped queries, worker recovery, browser integration and tests.                                         | Checked SQL races and fixture oracles. Isolated cooldown state between tests. Provider, device and deployment evidence is tracked separately.                                                                                                                                                   |
+| 23 Dec 2026 | Codex (GPT-6) assisted with Day 4. It connected the existing jobs, implemented the offline shell, alerts and voice and wrote regression checks.          | Verified SQL roles and changed an upsert that needed protected key reads. Used a local certificate pin for the worker tests. No production credentials, live AI calls or commits were used. See [verification](docs/verification.md) for the remaining device checks.                           |
+| 24 Dec 2026 | Codex (GPT-6) assisted with Day 5 contract review, concurrency diagnosis, test logins, independent ledger checks, release selection and recovery drills. | Kept the production lock deadline and 100-request races. Bounded competing test files, checked actual browser errors, compared deliveries with SQL and verified encrypted local restore. Kept unavailable provider and public checks open. Changes remain uncommitted pending developer review. |
 
-Review the implementation, lockfile and selected paths before committing. Record corrections and resulting commit references. Preserve the original five-day sequence and distinguish local results from public verification.
+Trace the earlier work in Git with `git log --reverse --oneline`. Day 1 spans `dbdd4d0` through `6bf046e`, Day 2 `4bca9bf` through `5928653`, Day 3 `ea96670` through `9d61cca` and Day 4 `0b1e9b8` through `021d239`. Dates above describe assistance. Commit dates come from Git. Earlier entries without a recorded model identifier retain the tool name. Before submission, complete the developer review and record actual final commit references.
