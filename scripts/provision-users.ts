@@ -8,12 +8,30 @@ import {
 const pool = database(true);
 
 try {
-  const accounts = JSON.parse(secret("PROVISION_USERS_FILE"));
+  const publicFans = process.argv.includes("--public-fans");
+  const accounts = publicFans
+    ? [
+        {
+          name: "River Stand",
+          email: "river-stand@example.invalid",
+          password: "Public demo River Stand",
+          role: "fan",
+        },
+        {
+          name: "Hill Stand",
+          email: "hill-stand@example.invalid",
+          password: "Public demo Hill Stand",
+          role: "fan",
+        },
+      ]
+    : JSON.parse(secret("PROVISION_USERS_FILE"));
   if (
     !Array.isArray(accounts) ||
-    accounts.length !== 3 ||
-    accounts.filter((user) => user.role === "admin").length !== 1 ||
-    new Set(accounts.map((user) => user.email.toLowerCase())).size !== 3
+    accounts.length !== (publicFans ? 2 : 3) ||
+    accounts.filter((user) => user.role === "admin").length !==
+      (publicFans ? 0 : 1) ||
+    new Set(accounts.map((user) => user.email.toLowerCase())).size !==
+      accounts.length
   ) {
     throw new Error("Expected two distinct fans and one admin");
   }
@@ -51,7 +69,11 @@ try {
       }
     }
   });
-  console.log("Provisioned two test fans and one private administrator");
+  console.log(
+    publicFans
+      ? "Verified two public demo fans"
+      : "Provisioned two test fans and one private administrator",
+  );
 } catch {
   console.error(
     "Provisioning failed. Check the private accounts file and database roles.",

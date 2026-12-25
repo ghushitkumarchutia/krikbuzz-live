@@ -51,6 +51,7 @@ jobs:
           npm run db:migrate
           npm run db:seed
           npm run users:provision
+          npm run users:provision -- --public-fans
       - name: Run SQL, Redis and HTTP checks
         run: |
           npm run test:integration
