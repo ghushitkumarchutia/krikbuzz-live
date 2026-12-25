@@ -104,6 +104,50 @@ try {
       [score.runs, score.wickets, score.legalBalls, score.extras],
     );
     const {
+      rows: [innings],
+    } = await client.query(`WITH totals AS (
+      SELECT innings, min(seq) AS first_seq, max(seq) AS last_seq, sum(runs) AS runs,
+        sum(extras) AS extras, count(*) FILTER (WHERE legal) AS legal_balls,
+        count(*) FILTER (WHERE wicket) AS wickets
+      FROM balls WHERE match_id='demo' GROUP BY innings)
+      SELECT count(*)::int AS closed, count(*) FILTER (WHERE
+        (i.first_seq,i.last_seq,i.runs,i.extras,i.legal_balls,i.wickets)
+        IS DISTINCT FROM (t.first_seq,t.last_seq,t.runs,t.extras,t.legal_balls,t.wickets)
+      )::int AS mismatches
+      FROM innings i LEFT JOIN totals t USING(innings)
+      WHERE i.match_id='demo' AND i.status='closed'`);
+    assert.equal(innings.closed, closed);
+    assert.equal(
+      innings.mismatches,
+      0,
+      "Closed innings disagree with deliveries",
+    );
+    const overs = await client.query(`WITH totals AS (
+      SELECT innings,over_no,min(seq) AS first_seq,max(seq) AS last_seq,
+        sum(runs) AS runs,count(*) FILTER (WHERE legal) AS legal_balls
+      FROM balls WHERE match_id='demo' GROUP BY innings,over_no)
+      SELECT innings,over_no FROM overs o LEFT JOIN totals t USING(innings,over_no)
+      WHERE o.match_id='demo' AND
+        (o.first_seq,o.last_seq,o.runs,o.legal_balls)
+        IS DISTINCT FROM (t.first_seq,t.last_seq,coalesce(t.runs,0),coalesce(t.legal_balls,0))`);
+    assert.equal(overs.rowCount, 0, "Over totals disagree with deliveries");
+    const {
+      rows: [picks],
+    } = await client.query(`WITH results AS (
+      SELECT p.state,p.points,
+        CASE WHEN o.state='completed' THEN 'scored'
+             WHEN o.state IN ('partial','void') THEN 'void' ELSE 'pending' END AS expected,
+        CASE WHEN o.state='completed' THEN
+          CASE abs((CASE p.bucket WHEN '0–5' THEN 1 WHEN '6–10' THEN 2 ELSE 3 END) -
+                   (CASE WHEN o.runs<=5 THEN 1 WHEN o.runs<=10 THEN 2 ELSE 3 END))
+            WHEN 0 THEN 10 WHEN 1 THEN 3 ELSE 0 END END AS award
+      FROM predictions p JOIN overs o USING(match_id,innings,over_no)
+      WHERE p.match_id='demo')
+      SELECT count(*)::int AS total,
+        count(*) FILTER (WHERE (state,points) IS DISTINCT FROM (expected,award))::int AS mismatches
+      FROM results`);
+    assert.equal(picks.mismatches, 0, "Incorrect prediction settlement");
+    const {
       rows: [work],
     } = await client.query(`SELECT
       count(*) FILTER(WHERE c.ball_seq IS NULL AND (j.source_key IS NULL OR j.state='done'))::int AS missing,
@@ -147,6 +191,7 @@ try {
       lastSeq: last,
       lastRev: updates.n,
       closedInnings: closed,
+      predictions: picks.total,
       maxGapMs: maxGap,
       commentary: work,
     });
