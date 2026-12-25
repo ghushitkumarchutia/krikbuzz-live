@@ -91,7 +91,9 @@ test("keyboard users can enter and dismiss the existing account form", async ({
   await expect(
     panel.getByRole("heading", { name: "Create account" }),
   ).toBeFocused();
-  await panel.getByRole("button", { name: "Sign in" }).click();
+  await panel
+    .getByRole("button", { name: "Sign in", exact: true })
+    .press("Enter");
   await expect(
     panel.getByRole("heading", { name: "Welcome back" }),
   ).toBeFocused();

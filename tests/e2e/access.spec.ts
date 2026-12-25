@@ -41,7 +41,7 @@ test("fan signup, sign out and login with a fresh in-memory session", async ({
     await page.evaluate(() => localStorage.length + sessionStorage.length),
   ).toBe(0);
   await page.reload();
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Welcome back" }),
   ).toBeVisible();
@@ -59,13 +59,13 @@ test("admin login, no public role selector and no narrow-screen overflow", async
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(320);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.locator('select, [name="role"]')).toHaveCount(0);
   await page.getByLabel("Email address").fill(admin.email);
   await page.getByLabel("Password", { exact: true }).fill(admin.password);
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: "Sign in" })
+    .getByRole("button", { name: "Sign in", exact: true })
     .click();
   await expect(page.getByText("Signed in as an administrator.")).toBeVisible();
   await page.getByRole("button", { name: "Sign out" }).click();

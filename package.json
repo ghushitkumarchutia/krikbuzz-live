@@ -16,7 +16,7 @@
     "db:seed": "node --env-file-if-exists=.env scripts/seed.ts",
     "users:provision": "node --env-file-if-exists=.env scripts/provision-users.ts",
     "test": "node --test tests/unit/*.test.ts",
-    "test:integration": "node --env-file-if-exists=.env --test tests/integration/*.test.ts",
+    "test:integration": "node --env-file-if-exists=.env --test --test-concurrency=3 tests/integration/*.test.ts",
     "test:contract": "node --env-file-if-exists=.env --test tests/contract/*.test.ts",
     "test:e2e": "playwright test",
     "test:live": "node --env-file-if-exists=.env --test tests/live/*.test.ts",
