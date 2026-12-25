@@ -19,6 +19,12 @@ SELECT match_id, count(*), max(rev) FROM match_updates GROUP BY match_id ORDER B
 SELECT match_id, count(*), sum(points) FROM predictions GROUP BY match_id ORDER BY match_id;
 TABLE standings ORDER BY match_id, user_id;
 SELECT match_id, kind, source_key, state FROM jobs ORDER BY match_id, kind, source_key;
+SELECT match_id, count(*), max(ball_seq) FROM commentaries GROUP BY match_id ORDER BY match_id;
+SELECT match_id, count(*), max(innings) FROM summaries GROUP BY match_id ORDER BY match_id;
+SELECT match_id, count(*), max(rev) FROM chat_messages GROUP BY match_id ORDER BY match_id;
+SELECT match_id, enabled, count(*) FROM push_subscriptions GROUP BY match_id,enabled ORDER BY match_id,enabled;
+SELECT match_id, sum(hashtextextended(to_jsonb(b)::text,0)) FROM balls b GROUP BY match_id ORDER BY match_id;
+SELECT match_id, sum(hashtextextended(to_jsonb(u)::text,0)) FROM match_updates u GROUP BY match_id ORDER BY match_id;
 SQL
 psql -XqAt -v ON_ERROR_STOP=1 -d krikbuzz > manifest <<'SQL'
 BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;

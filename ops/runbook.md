@@ -1,4 +1,4 @@
-# Day 4 deployment and restore runbook
+# Deployment and restore runbook
 
 Run commands from the repository root. The local stack has two API and WebSocket instances, a continuous `demo` simulator and a separate worker for commentary, summaries and wicket alerts. PostgreSQL owns the scores, picks, jobs and replay history. Redis carries wakeups. Keep `INTERACTIVE_AI_ENABLED=false` and `COMMENTARY_ENABLED=false` for local checks without funded provider access. Public deployment and off-host backups require separate authorization.
 
@@ -20,6 +20,7 @@ npm run db:worker
 npm run db:migrate
 npm run db:seed
 npm run users:provision
+npm run users:provision -- --public-fans
 ```
 
 For an existing installation, preserve `.env`, the private `.local/` directory and the Compose volumes. Start storage with `docker compose up -d --wait postgres redis`. If a credential file is missing, recover it before rerunning setup. Generating a new file cannot change a password stored in PostgreSQL. After restoring any missing credentials, run `npm run setup:local` to add the new worker files, bring up storage, and run `npm run db:worker`, `npm run db:migrate` and `npm run db:seed`. Never use `docker compose down -v` to troubleshoot access.
@@ -196,7 +197,7 @@ Point the A record to the host. Publish AAAA only after testing IPv6 routing. Pr
 
 ### Configuration and access
 
-Use a private host file such as `/etc/krikbuzz/prod.env`. Set `SITE_HOST` to the hostname alone, `RELEASE_SHA` to the actual revision, `WEB_ROOT` to the absolute path of the matching built web directory and `SECRETS_DIR` to a protected absolute path outside the checkout. Clear conflicting [shell variables](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/) first. Never run `setup:local` on the host or copy development credentials.
+Use a private host file such as `/etc/krikbuzz/prod.env`. Set `SITE_HOST` to the hostname alone, `RELEASE_SHA` to the actual revision, `WEB_ROOT` to the absolute path of the persistent public release directory (for example `/srv/krikbuzz/web`) and `SECRETS_DIR` to a protected absolute path outside the checkout. Clear conflicting [shell variables](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/) first. Never run `setup:local` on the host or copy development credentials.
 
 Prepare the twelve files below under `SECRETS_DIR` and provide a separate private file at `OPENAI_API_KEY_FILE` for authorized text and audio requests. Enable `INTERACTIVE_AI_ENABLED=true` for Chat, Ask and voice and `COMMENTARY_ENABLED=true` for commentary and summaries only on the authorized host with model access and budget confirmed. Restrict directory access to the operator and verify each mounted file is readable by its intended container user. Use independent, randomly generated passwords.
 
@@ -223,20 +224,44 @@ Inspect `krikbuzz_prod config` privately. Require only Caddy TCP 80/443 publishe
 ### Release and rollback
 
 1. Build on Linux from a passing commit. Test Argon2 password hashing and verification in the target image. Transfer the verified image and matching `dist/web/` contents securely. Retain the prior release and verify a backup before changing an existing database.
-2. **Verify which release will run.** The application services declare `build: .`. `RELEASE_SHA` labels logs and does not select an image. The Caddy [bind mount](https://docs.docker.com/engine/storage/bind-mounts/) points directly at `WEB_ROOT`. Changing its path requires recreating Caddy. The planned immutable image selection and atomic web switch still need implementation and verification before live rollout.
-3. Start PostgreSQL and Redis and wait for both to be healthy. Run the `migrate` service once with its default `--seed` command and require exit code 0.
-4. Before opening public access, provision two fans and one admin. Use a protected JSON array of three objects with `name`, `email`, `password` and `role`. Use distinct emails and passwords of 15–128 characters. Mount the file read-only for this [one-off Compose job](https://docs.docker.com/reference/cli/docker/compose/run/) and require exit code 0.
+2. **Verify the artifact.** Build once with `docker build -t "krikbuzz-live:$(git rev-parse HEAD)" .` in the clean passing checkout. Export with `docker image save` and transfer the image, web bundle and checksums over authenticated SSH. Verify the checksums before loading. Set the same full commit ID as `RELEASE_SHA` in the protected environment and in the release shell. Compare `docker image inspect --format '{{.Id}}' "krikbuzz-live:$RELEASE_SHA"` to the recorded build ID. Refuse a mismatch or a reused tag with different contents. The production override removes local builds and disables pulls for the four application processes. Retain the previous image and web directory.
+3. On first installation, run `krikbuzz_prod up -d --wait postgres redis`. On upgrade, check both services are healthy without restarting them. Use only schema changes compatible with the prior image. Run `krikbuzz_prod run --rm --no-deps -T migrate` once with its default `--seed` command and require exit code 0.
+4. Before opening public access, provision the private test users and administrator, then the two public demonstration fans in the README. Keep the private identities separate from the public ones. Stop on any conflict. Use a protected JSON array of three objects with `name`, `email`, `password` and `role`. Use distinct emails and passwords of 15–128 characters. Mount the file read-only for this [one-off Compose job](https://docs.docker.com/reference/cli/docker/compose/run/) and require exit code 0.
 
    ```sh
    test -s /etc/krikbuzz/provision-users.json &&
      krikbuzz_prod run --rm --no-deps -T \
        -e PROVISION_USERS_FILE=/run/secrets/provision_users \
        -v /etc/krikbuzz/provision-users.json:/run/secrets/provision_users:ro \
-       migrate node dist/scripts/provision-users.js
+       migrate node dist/scripts/provision-users.js &&
+     krikbuzz_prod run --rm --no-deps -T migrate node dist/scripts/provision-users.js --public-fans
    ```
 
-5. Verify the database state. Start both replicas and the worker without rerunning the migration dependency, wait for readiness and then start Caddy. From a different network, check certificate trust without bypasses, network exposure, `/`, health, both request ID prefixes, private readiness isolation, fan and admin access and sign-out. Confirm the running revision in the API logs.
-6. If the release fails, return to the previous compatible image and web assets. Keep the database history intact. Verify readiness, both match counters and the affected checks before reopening traffic.
+5. Compare heads with the last observed values. Replace one API at a time using `krikbuzz_prod up -d --no-build --no-deps --wait api-a`. Verify readiness and the release in private metrics. Wait for Caddy to mark it healthy and observe a new delivery before repeating for `api-b`, then `worker`. Confirm the worker is running and jobs advance. A whole-stack stop interrupts the simulator. Treat any resulting gap as downtime.
+6. **Switch the web release.** Set the shell’s `WEB_ROOT` to the same absolute path as the host file. Put the verified contents of `dist/web/` into a new directory named `$WEB_ROOT/$RELEASE_SHA`. Keep private data outside this tree. Caddy mounts the parent read-only. [Its configured site root](https://caddyserver.com/docs/caddyfile/concepts#environment-variables) resolves through the relative `current` symlink. The separate immutable asset path also serves older open tabs. Run on the Linux host with one release operator at a time.
+
+   ```sh
+   (
+     set -eu
+     cd "${WEB_ROOT:?}"
+     printf '%s\n' "${RELEASE_SHA:?}" | grep -Eq '^[0-9a-f]{40}$'
+     test -s "$RELEASE_SHA/index.html"
+     test -s "$RELEASE_SHA/manifest.webmanifest"
+     test -s "$RELEASE_SHA/sw.js"
+     mkdir -p assets
+     for asset in "$RELEASE_SHA"/assets/*; do
+       target="assets/${asset##*/}"
+       if test -e "$target"; then cmp "$asset" "$target"; else cp "$asset" "$target"; fi
+     done
+     ln -s "$RELEASE_SHA" current.new
+     mv -Tf current.new current
+   )
+   ```
+
+   On first installation start Caddy with `krikbuzz_prod up -d --no-deps --wait caddy`. For a proxy configuration change, validate and reload the matching Caddyfile. Check the running mount after replacing a bind-mounted file. Compare the served index, worker and asset hashes with the package before opening traffic.
+
+7. Verify certificate trust from another network, ports, anonymous landing, the exact health body, both request ID prefixes, blocked private routes, user roles and revocation. Check that the worker, both private metrics endpoints and image IDs match the release. Run the [release checklist](../docs/submission.md) on this exact origin.
+8. On regression, switch the site back with the verified previous revision and repeat the one-at-a-time service update using its protected release settings. Retain the current database and volumes. Confirm delivery and revision continuity, replay and affected features. Preserve incident times, ID comparisons and any latency failures.
 
 ### Overnight observation
 
