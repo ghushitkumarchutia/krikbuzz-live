@@ -1,3 +1,8 @@
+x-release: &release
+  build: !reset null
+  image: krikbuzz-live:${RELEASE_SHA:?set RELEASE_SHA}
+  pull_policy: never
+  stop_grace_period: 30s
 services:
   postgres:
     ports: !reset []
@@ -5,21 +10,27 @@ services:
   redis:
     ports: !reset []
     restart: unless-stopped
+  migrate:
+    <<: *release
   api-a:
+    <<: *release
     restart: unless-stopped
     environment:
       PUBLIC_ORIGIN: https://${SITE_HOST:?set SITE_HOST}
   api-b:
+    <<: *release
     restart: unless-stopped
     environment:
       PUBLIC_ORIGIN: https://${SITE_HOST:?set SITE_HOST}
   worker:
+    <<: *release
     restart: unless-stopped
   caddy:
     restart: unless-stopped
     ports: !override ["80:80", "443:443"]
     environment:
       SITE_HOST: ${SITE_HOST:?set SITE_HOST}
+      SITE_ROOT: /srv/current
 networks:
   data:
     internal: true
